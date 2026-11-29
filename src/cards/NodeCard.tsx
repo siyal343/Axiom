@@ -7,6 +7,7 @@ import {
   dragOffsets,
   edgesMap,
   graphVersion,
+  getEmptyStarterNode,
   mutateGraphUndoable,
   nodesMap,
   queueNodeResize,
@@ -587,6 +588,12 @@ export function NodeCard({ node }: NodeCardProps) {
             </button>
           </div>
         </div>
+      )}
+
+      {!node.layout.collapsed && isFocused && getEmptyStarterNode()?.id === node.id && (
+        <p class="node-card__starter-hint">
+          Press <kbd class="shortcuts-kbd">Enter</kbd> to write your first idea.
+        </p>
       )}
 
       {!node.layout.collapsed && (

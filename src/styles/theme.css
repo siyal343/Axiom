@@ -472,6 +472,13 @@ body,
   border-color: color-mix(in srgb, var(--accent-loophole-crit) 45%, transparent);
 }
 
+.node-card__starter-hint {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  line-height: 1.7;
+}
+
 .node-card__body {
   font-size: 13.5px;
   line-height: 1.5;

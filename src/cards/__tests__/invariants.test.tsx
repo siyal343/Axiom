@@ -157,6 +157,32 @@ describe("Slice 2 architectural invariants: One Live Editor & LOD cutoff", () =>
     expect(container.querySelectorAll(".node-card").length).toBe(0);
   });
 
+  it("shows the first-action hint only on an empty starter flow and removes it after writing", async () => {
+    const starter = { ...makeTestNode("starter", "active", "System Architecture"), content: "" };
+    const snapshot = {
+      path: "", nodes: [starter], edges: [],
+      camera: { x: 0, y: 0, zoom: 1, last_focus_id: starter.id }, token_budget: 6000,
+    };
+    loadSnapshot(snapshot);
+    render(<NodeCard node={starter} />, container);
+    await flushDom();
+    expect(container.querySelector(".node-card__starter-hint")?.textContent).toContain("Enter");
+    expect(container.querySelectorAll(".node-port")).toHaveLength(4);
+    expect(container.querySelectorAll(".cm-editor")).toHaveLength(0);
+
+    const written = { ...starter, content: "My first idea", content_hash: "written" };
+    loadSnapshot({ ...snapshot, nodes: [written] });
+    render(<NodeCard node={written} />, container);
+    await flushDom();
+    expect(container.querySelector(".node-card__starter-hint")).toBeNull();
+
+    const second = makeTestNode("second", "active", "Another card");
+    loadSnapshot({ ...snapshot, nodes: [starter, second] });
+    render(<NodeCard node={starter} />, container);
+    await flushDom();
+    expect(container.querySelector(".node-card__starter-hint")).toBeNull();
+  });
+
   it("ignores port/handle scrollHeight overhang in ResizeObserver so focused cards keep height 180", async () => {
     const roState: { callback: ResizeObserverCallback | null } = { callback: null };
     class MockResizeObserver {
