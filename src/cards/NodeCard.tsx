@@ -30,6 +30,7 @@ import {
   lockedShakeId,
   modalState,
   selectedIds,
+  selectSingle,
   spotlightRootId,
   staleNodesMap,
   xrayState,
@@ -74,7 +75,7 @@ export function NodeCard({ node }: NodeCardProps) {
     activeRunStatus.value === "thinking" && activeRunFocusIds.value.includes(node.id);
   const showHoverPill =
     !interacting &&
-    modalState.value === "navigate" &&
+    (modalState.value === "navigate" || (modalState.value === "chord_a" && isFocused)) &&
     selectedIds.value.size < 2 &&
     (isHovered || isFocused);
 
@@ -202,8 +203,10 @@ export function NodeCard({ node }: NodeCardProps) {
 
   const handleOpenLens = (e: MouseEvent): void => {
     e.stopPropagation();
-    focusId.value = node.id;
-    modalState.value = "chord_a";
+    const wasOpen = focusId.value === node.id && modalState.value === "chord_a";
+    if (selectedIds.value.has(node.id)) focusId.value = node.id;
+    else selectSingle(node.id);
+    modalState.value = wasOpen ? "navigate" : "chord_a";
   };
 
   const handleTogglePin = (e: MouseEvent): void => {
@@ -280,6 +283,9 @@ export function NodeCard({ node }: NodeCardProps) {
             type="button"
             class="hover-pill__btn"
             title="Open AI Lens menu (A)"
+            aria-haspopup="menu"
+            aria-expanded={isFocused && modalState.value === "chord_a"}
+            aria-controls={isFocused && modalState.value === "chord_a" ? "ai-lens-menu" : undefined}
             onClick={handleOpenLens}
           >
             Lens

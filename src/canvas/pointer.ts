@@ -938,6 +938,9 @@ export function attachCanvasPointer(
   };
 
   const onWheel = (e: WheelEvent): void => {
+    if (e.target instanceof Element && e.target.closest(".lens-menu")) {
+      return;
+    }
     if (modalState.value === "edit" || modalState.value === "command") {
       return;
     }
