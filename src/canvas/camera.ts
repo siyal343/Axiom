@@ -65,7 +65,7 @@ export function computeFitTransform(
   const boxH = Math.max(1, bounds.maxY - bounds.minY);
   const availW = Math.max(1, viewportWidth - padding * 2);
   const availH = Math.max(1, viewportHeight - padding * 2);
-  const zoom = clampZoom(Math.min(availW / boxW, availH / boxH));
+  const zoom = clampZoom(Math.min(1, availW / boxW, availH / boxH));
   const cx = (bounds.minX + bounds.maxX) / 2;
   const cy = (bounds.minY + bounds.maxY) / 2;
   return {

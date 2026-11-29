@@ -74,4 +74,22 @@ describe("UT-TS-01: camera coordinate math and cursor-anchored zoom", () => {
     expect(Math.abs(center.x - 640)).toBeLessThan(1e-6);
     expect(Math.abs(center.y - 400)).toBeLessThan(1e-6);
   });
+
+  it("fits a single card at 100 percent while retaining manual zoom above it", () => {
+    const fit = computeFitTransform({ minX: 0, minY: 0, maxX: 320, maxY: 180 }, 1280, 800);
+    expect(fit.zoom).toBe(1);
+    expect(worldToScreen(160, 90, fit)).toEqual({ x: 640, y: 400 });
+    expect(zoomAtCursor(fit, 640, 400, 2.5).zoom).toBe(2.5);
+  });
+
+  it("still zooms out to contain a large graph with padding", () => {
+    const fit = computeFitTransform({ minX: -500, minY: -400, maxX: 1500, maxY: 1000 }, 800, 560);
+    expect(fit.zoom).toBeLessThan(1);
+    const tl = worldToScreen(-500, -400, fit);
+    const br = worldToScreen(1500, 1000, fit);
+    expect(tl.x).toBeGreaterThanOrEqual(80);
+    expect(tl.y).toBeGreaterThanOrEqual(80);
+    expect(br.x).toBeLessThanOrEqual(720);
+    expect(br.y).toBeLessThanOrEqual(480);
+  });
 });

@@ -374,6 +374,10 @@ body,
   width: 100%;
 }
 
+.node-card--editing {
+  visibility: hidden;
+}
+
 .node-card--selected {
   box-shadow: 0 0 0 1.5px var(--ring-multi), var(--shadow-card);
 }
@@ -871,10 +875,11 @@ body,
   background: var(--bg-card-elevated);
   box-shadow: var(--shadow-edit);
   border: 1px solid var(--ring-edit);
-  max-height: calc(100vh - 88px);
+  max-height: calc(100vh - 190px);
 }
 
 .live-editor-overlay__title {
+  flex-shrink: 0;
   width: 100%;
   border: none;
   border-bottom: 1px solid var(--border-subtle);
@@ -891,12 +896,12 @@ body,
 .live-editor-overlay__body {
   flex: 1 1 auto;
   overflow-y: auto;
-  min-height: 96px;
-  max-height: 55vh;
+  min-height: 0;
   user-select: text;
 }
 
 .live-editor-overlay__hint {
+  flex-shrink: 0;
   margin-top: 6px;
   padding-top: 6px;
   border-top: 1px solid var(--border-subtle);

@@ -167,6 +167,7 @@ export function NodeCard({ node }: NodeCardProps) {
   if (node.context_controls.exclude_from_ai) classes.push("node-card--excluded");
   if (node.layout.collapsed) classes.push("node-card--collapsed");
   if (isFocused) classes.push("node-card--focused");
+  if (isFocused && modalState.value === "edit") classes.push("node-card--editing");
   if (isSelected) classes.push("node-card--selected");
   if (isHovered || isFocused || moreOpen || staleOpen || extRefOpen) {
     classes.push("node-card--elevated");

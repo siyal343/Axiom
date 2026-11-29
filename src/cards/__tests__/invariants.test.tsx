@@ -142,6 +142,8 @@ describe("Slice 2 architectural invariants: One Live Editor & LOD cutoff", () =>
     await flushDom();
     expect(modalState.value).toBe("edit");
     expect(container.querySelectorAll(".cm-editor").length).toBe(1);
+    expect(container.querySelectorAll(".node-card--editing").length).toBe(1);
+    expect(container.querySelector(".node-card--editing")?.getAttribute("data-node-id")).toBe(activeNode.id);
 
     // Pressing Escape commits and unmounts CodeMirror back to 0 instances
     window.dispatchEvent(
@@ -150,6 +152,7 @@ describe("Slice 2 architectural invariants: One Live Editor & LOD cutoff", () =>
     await flushDom();
     expect(modalState.value).toBe("navigate");
     expect(container.querySelectorAll(".cm-editor").length).toBe(0);
+    expect(container.querySelectorAll(".node-card--editing").length).toBe(0);
 
     // Zooming below 0.45x (Bird's-Eye LOD) unmounts DOM NodeCards completely
     isBirdsEye.value = true;
