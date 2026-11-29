@@ -3,7 +3,6 @@ import { markdown } from "@codemirror/lang-markdown";
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { type CameraTransform, worldToScreen } from "../canvas/camera";
 import {
   extractActionTagFromContent,
   filterActionTags,
@@ -15,6 +14,7 @@ import { cameraControllerRef, mutateGraphUndoable, nodesMap } from "../store/gra
 import { buildUpdateTextWithInverse } from "../store/history";
 import { exitEditMode, focusId, modalState, selectSingle } from "../store/selection";
 import { deriveTitleFromTagPrompt, isPlaceholderTitle } from "./nodeAccent";
+import { computeEditorRect } from "./editorLayout";
 
 const monochromeEditorTheme = EditorView.theme({
   "&": {
@@ -40,35 +40,6 @@ const monochromeEditorTheme = EditorView.theme({
     borderLeftColor: "var(--ring-edit)",
   },
 });
-
-interface OverlayRect {
-  left: number;
-  top: number;
-  width: number;
-  minHeight: number;
-}
-
-function computeOverlayRect(
-  worldX: number,
-  worldY: number,
-  worldW: number,
-  worldH: number,
-  cam: CameraTransform,
-): OverlayRect {
-  const screenPos = worldToScreen(worldX, worldY, cam);
-  const width = Math.max(320, Math.min(560, Math.round(worldW * Math.max(0.85, cam.zoom))));
-  const minHeight = Math.max(180, Math.round(worldH * Math.max(0.85, cam.zoom)));
-  const maxLeft =
-    typeof window !== "undefined" ? Math.max(16, window.innerWidth - width - 16) : 900;
-  const maxTop =
-    typeof window !== "undefined" ? Math.max(16, window.innerHeight - minHeight - 78) : 600;
-  return {
-    left: Math.max(16, Math.min(maxLeft, screenPos.x)),
-    top: Math.max(16, Math.min(maxTop, screenPos.y)),
-    width,
-    minHeight,
-  };
-}
 
 export function LiveEditorOverlay() {
   const mode = modalState.value;
@@ -341,11 +312,16 @@ function LiveEditorInstance({
       if (!el) {
         return;
       }
-      const rect = computeOverlayRect(worldX, worldY, worldW, worldH, nextCam);
+      const rect = computeEditorRect(
+        { x: worldX, y: worldY, width: worldW, height: worldH },
+        nextCam,
+        { width: window.innerWidth, height: window.innerHeight },
+      );
       el.style.left = `${rect.left}px`;
       el.style.top = `${rect.top}px`;
       el.style.width = `${rect.width}px`;
       el.style.minHeight = `${rect.minHeight}px`;
+      el.style.maxHeight = `${rect.maxHeight}px`;
     });
   }, [nodeId, worldX, worldY, worldW, worldH]);
 
@@ -355,7 +331,11 @@ function LiveEditorInstance({
     zoom: 1,
     last_focus_id: null,
   };
-  const initialRect = computeOverlayRect(worldX, worldY, worldW, worldH, cam);
+  const initialRect = computeEditorRect(
+    { x: worldX, y: worldY, width: worldW, height: worldH },
+    cam,
+    { width: window.innerWidth, height: window.innerHeight },
+  );
 
   return (
     <div
@@ -368,6 +348,7 @@ function LiveEditorInstance({
         top: `${initialRect.top}px`,
         width: `${initialRect.width}px`,
         minHeight: `${initialRect.minHeight}px`,
+        maxHeight: `${initialRect.maxHeight}px`,
       }}
       onPointerDown={(e) => e.stopPropagation()}
     >
