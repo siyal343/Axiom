@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NodeDto } from "../../ipc/types";
 import {
   loadSnapshot,
+  cameraControllerRef,
   mutateGraphUndoable,
   nodesMap,
   performRedo,
@@ -118,5 +119,66 @@ describe("Browser graphStore: directional spawnChild, resize undo/redo, and over
     expect(pinnedAfter.layout.x).toBe(100);
     expect(pinnedAfter.layout.y).toBe(100);
     expect(rectsOverlap(pinnedAfter, neighborAfter)).toBe(false);
+  });
+});
+
+describe("starter flow camera", () => {
+  const setCamera = vi.fn();
+  let viewport = { width: 1280, height: 800 };
+
+  beforeEach(() => {
+    setCamera.mockClear();
+    viewport = { width: 1280, height: 800 };
+    cameraControllerRef.current = {
+      setCamera,
+      getCamera: () => ({ x: 0, y: 0, zoom: 1, last_focus_id: "root" }),
+      getViewportSize: () => viewport,
+      setCardLayerEl: () => {},
+      refreshCull: () => {},
+      markDirty: () => {},
+      animateTo: () => {},
+    };
+  });
+
+  afterEach(() => { cameraControllerRef.current = null; });
+
+  function openStarter(node = { ...makeNode("root"), title: "System Architecture" }, camera = { x: 0, y: 0, zoom: 1, last_focus_id: "root" }): void {
+    loadSnapshot({ path: "", nodes: [node], edges: [], camera, token_budget: 6000 });
+  }
+
+  it.each([
+    ["System Architecture", 1280, 800],
+    ["New Topic", 800, 560],
+  ] as const)("opens %s clear of the HUD and viewport edges at %i by %i", (title, width, height) => {
+    viewport = { width, height };
+    const node = { ...makeNode("root"), title };
+    openStarter(node);
+    const camera = setCamera.mock.calls[0]?.[0];
+    expect(camera.zoom).toBe(1);
+    expect(camera.last_focus_id).toBe("root");
+    expect(camera.x).toBeGreaterThan(40);
+    expect(camera.y).toBeGreaterThan(140);
+    expect(camera.x + node.layout.width).toBeLessThan(width - 40);
+    expect(camera.y + node.layout.height).toBeLessThan(height - 80);
+    expect(node.layout.x).toBe(0);
+    expect(node.layout.y).toBe(0);
+  });
+
+  it.each([
+    { x: 140, y: 210, zoom: 1, last_focus_id: "root" },
+    { x: 0, y: 0, zoom: 0.7, last_focus_id: "root" },
+  ])("restores a saved camera without reframing: %o", camera => {
+    openStarter(undefined, camera);
+    expect(setCamera).toHaveBeenCalledWith(camera);
+  });
+
+  it.each([
+    { content: "My existing design" },
+    { title: "My custom topic" },
+    { updated_at: 1_700_000_000_100 },
+    { layout: { x: 200, y: 130, width: 320, height: 180, collapsed: false } },
+  ])("does not reposition a modified card: %o", changes => {
+    openStarter({ ...makeNode("root"), title: "System Architecture", ...changes });
+    expect(setCamera).toHaveBeenCalledWith({ x: 0, y: 0, zoom: 1, last_focus_id: "root" });
   });
 });
