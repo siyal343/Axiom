@@ -109,6 +109,13 @@ const tracker: ActiveRunTracker = {
   flushScheduled: false,
 };
 
+interface RunSession {
+  cancelRequested: boolean;
+  cancelPending: boolean;
+}
+
+let runSession: RunSession | null = null;
+
 let triageTimer: ReturnType<typeof setTimeout> | null = null;
 
 function clearTriageTimer(): void {
@@ -205,6 +212,7 @@ export function resetRunTracker(
   startFocus: string | null = null,
   inPlaceSnapshot: InPlaceSnapshot | null = null,
 ): void {
+  runSession = null;
   tracker.lens = lens;
   tracker.startFocusId = startFocus;
   tracker.inPlaceSnapshot = inPlaceSnapshot;
@@ -213,6 +221,16 @@ export function resetRunTracker(
   tracker.pendingDeltas.clear();
   tracker.flushScheduled = false;
   activeRunLabel.value = null;
+}
+
+function clearActiveRun(): void {
+  activeRunId.value = null;
+  activeRunLens.value = null;
+  activeRunLabel.value = null;
+  activeRunStatus.value = "idle";
+  activeRunFocusIds.value = [];
+  activeRunSpawnedCount.value = 0;
+  resetRunTracker();
 }
 
 export function handleLensStreamEvent(evt: LensStreamEvent): void {
@@ -264,13 +282,7 @@ export function handleLensStreamEvent(evt: LensStreamEvent): void {
       const spawnedNodes = Array.from(tracker.spawnedNodes.values());
       const spawnedEdges = [...tracker.spawnedEdges];
 
-      activeRunId.value = null;
-      activeRunLens.value = null;
-      activeRunLabel.value = null;
-      activeRunStatus.value = "idle";
-      activeRunFocusIds.value = [];
-      activeRunSpawnedCount.value = 0;
-      resetRunTracker();
+      clearActiveRun();
 
       if (inPlaceSnap) {
         const finalNode = nodesMap.get(inPlaceSnap.nodeId);
@@ -331,13 +343,7 @@ export function handleLensStreamEvent(evt: LensStreamEvent): void {
     }
     case "run_error": {
       flushPendingTokenDeltas();
-      activeRunId.value = null;
-      activeRunLens.value = null;
-      activeRunLabel.value = null;
-      activeRunStatus.value = "idle";
-      activeRunFocusIds.value = [];
-      activeRunSpawnedCount.value = 0;
-      resetRunTracker();
+      clearActiveRun();
 
       if (evt.code === "PROVIDER_AUTH") {
         pushToast(evt.message, "error", {
@@ -392,7 +398,7 @@ export async function triggerLens(
   customPrompt?: string,
   options?: TriggerLensOptions,
 ): Promise<void> {
-  if (activeRunId.value !== null) {
+  if (runSession !== null || activeRunId.value !== null || activeRunStatus.value !== "idle") {
     pushToast("An AI lens run is already streaming (press Esc to cancel)", "warning");
     return;
   }
@@ -448,49 +454,9 @@ export async function triggerLens(
     return;
   }
 
-  if (useInPlace && inPlaceSnap) {
-    const targetNode = nodesMap.get(inPlaceSnap.nodeId);
-    const trimmedPrompt = customPrompt?.trim() ?? "";
-    if (targetNode && trimmedPrompt.length > 0) {
-      const tagForLens = LENS_TO_TAG[lens];
-      const existingTag = targetNode.content.includes("@")
-        ? extractActionTagFromContent(targetNode.content)
-        : null;
-      const alreadyHasPrompt =
-        targetNode.content.trimEnd().endsWith(trimmedPrompt) ||
-        (existingTag !== null && existingTag.argument === trimmedPrompt);
-      const promptLine = trimmedPrompt.startsWith("@")
-        ? trimmedPrompt
-        : `${tagForLens} ${trimmedPrompt}`;
-      const nextContent = alreadyHasPrompt
-        ? targetNode.content
-        : targetNode.content.trim().length > 0
-          ? `${targetNode.content.trimEnd()}\n\n${promptLine}`
-          : promptLine;
-      const nextTitle = isPlaceholderTitle(targetNode.title)
-        ? deriveTitleFromTagPrompt(tagForLens, trimmedPrompt, targetNode.title)
-        : targetNode.title;
-
-      if (nextTitle !== targetNode.title || nextContent !== targetNode.content) {
-        nodesMap.set(targetNode.id, {
-          ...targetNode,
-          title: nextTitle,
-          content: nextContent,
-        });
-        graphVersion.value += 1;
-        await mutateGraph([
-          {
-            op: "update_node_text",
-            id: targetNode.id,
-            title: nextTitle,
-            content: nextContent,
-          },
-        ]);
-      }
-    }
-  }
-
   resetRunTracker(lens, focusId.value, inPlaceSnap);
+  const session: RunSession = { cancelRequested: false, cancelPending: false };
+  runSession = session;
   activeRunStatus.value = "thinking";
   activeRunLens.value = lens;
   activeRunLabel.value = options?.customLensLabel ?? null;
@@ -498,23 +464,72 @@ export async function triggerLens(
   activeRunSpawnedCount.value = 0;
 
   try {
+    if (useInPlace && inPlaceSnap) {
+      const targetNode = nodesMap.get(inPlaceSnap.nodeId);
+      const trimmedPrompt = customPrompt?.trim() ?? "";
+      if (targetNode && trimmedPrompt.length > 0) {
+        const tagForLens = LENS_TO_TAG[lens];
+        const existingTag = targetNode.content.includes("@")
+          ? extractActionTagFromContent(targetNode.content)
+          : null;
+        const alreadyHasPrompt =
+          targetNode.content.trimEnd().endsWith(trimmedPrompt) ||
+          (existingTag !== null && existingTag.argument === trimmedPrompt);
+        const promptLine = trimmedPrompt.startsWith("@")
+          ? trimmedPrompt
+          : `${tagForLens} ${trimmedPrompt}`;
+        const nextContent = alreadyHasPrompt
+          ? targetNode.content
+          : targetNode.content.trim().length > 0
+            ? `${targetNode.content.trimEnd()}\n\n${promptLine}`
+            : promptLine;
+        const nextTitle = isPlaceholderTitle(targetNode.title)
+          ? deriveTitleFromTagPrompt(tagForLens, trimmedPrompt, targetNode.title)
+          : targetNode.title;
+
+        if (nextTitle !== targetNode.title || nextContent !== targetNode.content) {
+          nodesMap.set(targetNode.id, {
+            ...targetNode,
+            title: nextTitle,
+            content: nextContent,
+          });
+          graphVersion.value += 1;
+          await mutateGraph([
+            {
+              op: "update_node_text",
+              id: targetNode.id,
+              title: nextTitle,
+              content: nextContent,
+            },
+          ]);
+        }
+      }
+    }
+
     const runId = await runLensIpc(
       lens,
       effectiveTargetIds,
-      handleLensStreamEvent,
+      (evt) => {
+        if (runSession === session) {
+          handleLensStreamEvent(evt);
+        }
+      },
       customPrompt,
       useInPlace,
       customLensId,
     );
-    activeRunId.value = runId;
+    // A terminal channel event can arrive before the command's run ID reply.
+    if (runSession === session) {
+      activeRunId.value = runId;
+      if (session.cancelRequested) {
+        requestRunCancellation(runId, session);
+      }
+    }
   } catch (err) {
-    activeRunId.value = null;
-    activeRunLens.value = null;
-    activeRunLabel.value = null;
-    activeRunStatus.value = "idle";
-    activeRunFocusIds.value = [];
-    activeRunSpawnedCount.value = 0;
-    resetRunTracker();
+    if (runSession !== session) {
+      return;
+    }
+    clearActiveRun();
     const parsed = parseIpcError(err);
     if (parsed.code === "PROVIDER_AUTH") {
       pushToast(parsed.message, "error", {
@@ -527,26 +542,52 @@ export async function triggerLens(
   }
 }
 
+function requestRunCancellation(runId: string, session: RunSession | null): void {
+  if (session?.cancelPending) {
+    return;
+  }
+  if (session) {
+    session.cancelPending = true;
+  }
+  void cancelRunIpc(runId)
+    .catch((err) => {
+      if (runSession !== session || activeRunId.value !== runId) {
+        return;
+      }
+      const parsed = parseIpcError(err);
+      if (parsed.code === "RUN_NOT_FOUND") {
+        // The backend has already settled this run. Reconcile the UI through the
+        // normal completion path so generated content and undo history survive.
+        handleLensStreamEvent({
+          kind: "run_completed",
+          run_id: runId,
+          spawned_ids: Array.from(tracker.spawnedNodes.keys()),
+          cancelled: true,
+        });
+      } else {
+        pushToast(parsed.message, "warning");
+      }
+    })
+    .finally(() => {
+      if (session) {
+        session.cancelPending = false;
+      }
+    });
+}
+
 export function cancelActiveRun(): boolean {
   const runId = activeRunId.value;
   if (!runId && activeRunStatus.value === "idle") {
     return false;
   }
+  if (runSession) {
+    // Keep this intent until the initial IPC reply provides the cancellable ID.
+    runSession.cancelRequested = true;
+  }
   if (isTauriRuntime() && runId) {
-    void cancelRunIpc(runId).catch((err) => {
-      const parsed = parseIpcError(err);
-      if (parsed.code !== "RUN_NOT_FOUND") {
-        pushToast(parsed.message, "warning");
-      }
-    });
-  } else {
-    activeRunId.value = null;
-    activeRunLens.value = null;
-    activeRunLabel.value = null;
-    activeRunStatus.value = "idle";
-    activeRunFocusIds.value = [];
-    activeRunSpawnedCount.value = 0;
-    resetRunTracker();
+    requestRunCancellation(runId, runSession);
+  } else if (runSession === null) {
+    clearActiveRun();
   }
   return true;
 }
