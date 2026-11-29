@@ -36,6 +36,7 @@ import { CustomPromptBar } from "./overlays/CustomPromptBar";
 import { DiagnosticsModal } from "./overlays/DiagnosticsModal";
 import { EdgeInspectorPill } from "./overlays/EdgeInspectorPill";
 import { MinimapOverlay } from "./overlays/MinimapOverlay";
+import { LensMenu } from "./overlays/LensMenu";
 import { NodeContextMenu } from "./overlays/NodeContextMenu";
 import { OutlineImportModal } from "./overlays/OutlineImportModal";
 import { PerfHud } from "./overlays/PerfHud";
@@ -1123,11 +1124,7 @@ export function App() {
         </div>
       )}
 
-      {currentModal === "chord_a" && (
-        <div class="chord-hint-pill" role="status">
-          R Red-Team · E Edge Cases · D Diverge 3x · F Feynman · Q Study · L Research · T Triage · S Synthesize · Space Prompt
-        </div>
-      )}
+      {currentModal === "chord_a" && <LensMenu />}
 
       {currentModal === "connect_edge" && activePopover === null && (
         <div class="chord-hint-pill" role="status">

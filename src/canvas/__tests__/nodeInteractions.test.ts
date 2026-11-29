@@ -197,6 +197,27 @@ describe("Node double-click center-zoom, right-click context menu & animated edg
     vi.restoreAllMocks();
   });
 
+  it.each([false, true])("lets Lens menu wheel events scroll without panning or zooming (Ctrl: %s)", ctrlKey => {
+    modalState.value = "chord_a";
+    const menu = document.createElement("div");
+    menu.className = "lens-menu";
+    const list = document.createElement("div");
+    menu.appendChild(list);
+    shellEl.appendChild(menu);
+    const pan = vi.spyOn(camera, "panBy");
+    const zoom = vi.spyOn(camera, "zoomAt");
+    const wheel = new WheelEvent("wheel", { deltaY: 160, ctrlKey, bubbles: true, cancelable: true });
+    list.dispatchEvent(wheel);
+    expect(wheel.defaultPrevented).toBe(false);
+    expect(pan).not.toHaveBeenCalled();
+    expect(zoom).not.toHaveBeenCalled();
+
+    const outside = new WheelEvent("wheel", { deltaY: 160, ctrlKey, bubbles: true, cancelable: true });
+    shellEl.dispatchEvent(outside);
+    expect(outside.defaultPrevented).toBe(true);
+    expect(ctrlKey ? zoom : pan).toHaveBeenCalledTimes(1);
+  });
+
   it("double-clicking user node zooms in & enters edit mode, while AI node zooms in without editing", () => {
     const animateSpy = vi.spyOn(camera, "animateTo");
 
