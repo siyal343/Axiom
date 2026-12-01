@@ -434,16 +434,35 @@ fn format_loophole_answer(loopholes: &[&NodeDto]) -> String {
     }
 }
 
+fn reviewable_study_content(content: &str) -> String {
+        let content = content.trim();
+        let text = content.lines().next().unwrap_or_default().trim();
+        let lower = text.to_ascii_lowercase();
+        let tagged = ["@study", "@feynman"].iter().find_map(|tag| {
+            lower.strip_prefix(tag).filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace) || rest.starts_with(':'))
+        });
+        let Some(rest) = tagged else { return content.to_owned(); };
+        let argument = rest.trim_start_matches(':').trim();
+        let imperative = ["explain", "derive", "describe", "analyze", "analyse", "compare", "generate", "build", "make", "create"];
+        let is_instruction = argument.is_empty() || imperative.iter().any(|word| {
+            argument == *word || argument.starts_with(&format!("{word} ")) || argument.contains(&format!(": {word} "))
+        });
+        if !is_instruction { return content.to_owned(); }
+        content.lines().skip(1).skip_while(|line| line.trim().is_empty() || line.trim() == "---")
+            .collect::<Vec<_>>().join("\n").trim().to_owned()
+}
+
 pub fn extract_study_candidates(engine: &GraphEngine) -> Vec<StudyCandidate> {
     let mut candidates = Vec::new();
 
     for node in engine.all_nodes_sorted() {
-        if node.status == NodeStatus::Dismissed {
+        if node.status == NodeStatus::Dismissed || node.status == NodeStatus::Draft {
             continue;
         }
 
         let title = node.title.trim();
-        let content = node.content.trim();
+        let reviewable = reviewable_study_content(&node.content);
+        let content = reviewable.as_str();
 
         let is_study_node = has_tag(&node.title, "@study")
             || has_content_tag(&node.content, "@study")

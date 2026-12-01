@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { NodeDto, NodeLensOrigin, NodeType } from "../../ipc/types";
 import {
   deriveTitleFromTagPrompt,
+  getNodeOriginDetails,
+  getNodePurposeLabel,
   isPlaceholderTitle,
   resolveNodeTone,
   type NodeToneKey,
@@ -42,6 +44,15 @@ function makeNode(overrides: {
 }
 
 describe("nodeAccent (semantic color-coding & auto-title helpers)", () => {
+  it("keeps purpose and creation origin separate from typed lens tags", () => {
+    const manual = makeNode({ id: "manual-branch", type: "branch", content: "@diverge Compare options", createdBy: "user" });
+    const ai = makeNode({ id: "ai-branch", type: "branch", lens: "diverge", createdBy: "ai" });
+    expect(getNodePurposeLabel(manual)).toBe("Branch");
+    expect(getNodePurposeLabel(ai)).toBe("Branch");
+    expect(getNodeOriginDetails(manual)).toContain("created by you");
+    expect(getNodeOriginDetails(ai)).toContain("created by AI · @Diverge · gpt-test");
+    expect(resolveNodeTone(manual).key).toBe("diverge");
+  });
   it("resolves user note tone when no @tag or AI origin is present", () => {
     const tone = resolveNodeTone(makeNode({ id: "u1", createdBy: "user", lens: "manual" }));
     expect(tone.key).toBe("user");

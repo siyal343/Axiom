@@ -5,6 +5,7 @@ import { parseActionTagInvocation } from "../input/actionTags";
 import {
   closeCustomPromptBar,
   customPromptOpen,
+  customPromptAsNewResult,
   executeActionTag,
   shouldRunTagInPlace,
   triggerLens,
@@ -59,10 +60,11 @@ export function CustomPromptBar() {
     if (!trimmed) {
       return;
     }
+    const asNewResult = customPromptAsNewResult.value;
     closeCustomPromptBar();
     const parsed = parseActionTagInvocation(trimmed);
     if (parsed) {
-      const inPlace = shouldRunTagInPlace(parsed.action, parsed.argument, node);
+      const inPlace = !asNewResult && shouldRunTagInPlace(parsed.action, parsed.argument, node);
       void executeActionTag(parsed.action, parsed.argument, { inPlace });
       return;
     }
@@ -75,7 +77,7 @@ export function CustomPromptBar() {
       style={stylePos}
       role="dialog"
       aria-modal="true"
-      aria-label="Custom AI Prompt"
+      aria-label={customPromptAsNewResult.value ? "New AI attempt" : "Custom AI Prompt"}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <input
@@ -83,7 +85,7 @@ export function CustomPromptBar() {
         type="text"
         class="custom-prompt-bar__input"
         value={prompt}
-        placeholder="Ask AI or type @Feynman, @Study, @Research, @RedTeam, @Triage..."
+        placeholder={customPromptAsNewResult.value ? "New prompt — the incomplete response will be kept" : "Ask AI or type @Feynman, @Study, @Research, @RedTeam, @Triage..."}
         onInput={(e) => setPrompt(e.currentTarget.value)}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
@@ -98,7 +100,7 @@ export function CustomPromptBar() {
         }}
       />
       <button type="button" class="custom-prompt-bar__btn" onClick={submit}>
-        Run
+        {customPromptAsNewResult.value ? "Run new attempt" : "Run"}
       </button>
     </div>
   );

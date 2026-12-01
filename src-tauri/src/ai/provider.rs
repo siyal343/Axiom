@@ -370,7 +370,9 @@ pub async fn test_connection(
     let started = Instant::now();
     let cancel = CancellationToken::new();
     let mut test_cfg = config.clone();
-    test_cfg.max_tokens = 64;
+    // Thinking models may spend their token budget before emitting visible text.
+    // Stop on the first text chunk rather than imposing a misleading 64-token cap.
+    test_cfg.max_tokens = config.max_tokens.max(8192);
 
     let req = LlmStreamRequest {
         system_prompt: "You are a connectivity probe.".to_owned(),
@@ -389,15 +391,15 @@ pub async fn test_connection(
         Ok(())
     });
 
-    let outcome = tokio::time::timeout(Duration::from_secs(15), fut).await;
+    let outcome = tokio::time::timeout(Duration::from_secs(30), fut).await;
     let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
 
     match outcome {
         Ok(Ok(())) => TestConnectionResult {
-            ok: true,
+            ok: !received.trim().is_empty(),
             latency_ms,
             message: if received.trim().is_empty() {
-                "Connected (stream accepted)".to_owned()
+                "The provider accepted the stream but returned no text. Check model access and output settings.".to_owned()
             } else {
                 format!("Connected ({} bytes received)", received.len())
             },
@@ -412,7 +414,7 @@ pub async fn test_connection(
             TestConnectionResult {
                 ok: false,
                 latency_ms,
-                message: "Connection test timed out after 15s".to_owned(),
+                message: "Connection test timed out after 30s".to_owned(),
             }
         }
     }

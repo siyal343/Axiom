@@ -6,7 +6,9 @@ import {
   dismissTriageBanner,
   handleLensStreamEvent,
   resetRunTracker,
+  streamingNodeIds,
   settingsModalOpen,
+  settingsActiveTab,
   triageBanner,
 } from "../aiRunner";
 import {
@@ -160,6 +162,40 @@ describe("Slice 4 aiRunner: grouped Undo/Redo, Red-Team triage, PROVIDER_AUTH to
     expect(triageBanner.value).toBeNull();
   });
 
+  it("keeps cancelled results draft through Undo/Redo and does not triage them as finished findings", async () => {
+    selectSingle("node_root");
+    resetRunTracker("red_team", "node_root");
+    const partial = { ...makeNode("partial", "loophole", "draft", "Partial finding"), content: "Trade-off: si" };
+    handleLensStreamEvent({ kind: "skeleton_spawned", node: partial, edges: [] });
+    expect(streamingNodeIds.value.has(partial.id)).toBe(true);
+    handleLensStreamEvent({ kind: "node_finalized", node: partial });
+    handleLensStreamEvent({ kind: "run_completed", run_id: "cancelled", spawned_ids: [partial.id], cancelled: true });
+    expect(streamingNodeIds.value.size).toBe(0);
+    expect(nodesMap.get(partial.id)?.status).toBe("draft");
+    expect(focusId.value).toBe("node_root");
+    expect(triageBanner.value).toBeNull();
+    await performUndo();
+    expect(nodesMap.has(partial.id)).toBe(false);
+    await performRedo();
+    expect(nodesMap.get(partial.id)?.status).toBe("draft");
+    expect(nodesMap.get(partial.id)?.content).toBe("Trade-off: si");
+  });
+
+  it("restores the original text and status when undoing a cancelled in-place response", async () => {
+    const root = nodesMap.get("node_root")!;
+    resetRunTracker("feynman", root.id, { nodeId: root.id, prevTitle: root.title, prevContent: root.content, prevStatus: root.status });
+    const partial = { ...root, status: "draft" as const, content: "Original text plus partial answer" };
+    handleLensStreamEvent({ kind: "skeleton_spawned", node: partial, edges: [] });
+    handleLensStreamEvent({ kind: "node_finalized", node: partial });
+    handleLensStreamEvent({ kind: "run_completed", run_id: "cancelled-in-place", spawned_ids: [root.id], cancelled: true });
+    await performUndo();
+    expect(nodesMap.get(root.id)?.status).toBe("active");
+    expect(nodesMap.get(root.id)?.content).toBe(root.content);
+    await performRedo();
+    expect(nodesMap.get(root.id)?.status).toBe("draft");
+    expect(nodesMap.get(root.id)?.content).toBe(partial.content);
+  });
+
   it("offers Open Settings action toast on PROVIDER_AUTH run_error", () => {
     resetRunTracker("diverge", "node_root");
     handleLensStreamEvent({
@@ -174,6 +210,9 @@ describe("Slice 4 aiRunner: grouped Undo/Redo, Red-Team triage, PROVIDER_AUTH to
     expect(toast.action?.label).toBe("Open Settings");
     toast.action?.onClick();
     expect(settingsModalOpen.value).toBe(true);
+    expect(settingsActiveTab.value).toBe("providers");
+    expect(toast.message).toContain("could not authenticate");
+    expect(toast.details).toBe("Invalid API key");
   });
 
   it("applies background summary updates silently without bumping graphVersion", () => {
