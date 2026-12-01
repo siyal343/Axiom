@@ -457,7 +457,7 @@ describe("v0.5 Spotlight Lineage, Alignment Moves, External Ref Badges & Checkpo
       added_nodes: [{ node_id: "n2", title: "Rate Limiter", type: "branch", changes: [] }],
       removed_nodes: [{ node_id: "n_old", title: "Legacy Proxy", type: "core", changes: [] }],
       modified_nodes: [
-        { node_id: "n1", title: "Gateway", type: "core", changes: ["title", "content"] },
+        { node_id: "n1", title: "Gateway", type: "core", changes: ["title", "content"], values: { title: { saved: "Original Gateway", current: "Gateway" }, content: { saved: "Saved design", current: "Updated design" } } },
       ],
       added_edges_count: 2,
       removed_edges_count: 1,
@@ -548,6 +548,13 @@ describe("v0.5 Spotlight Lineage, Alignment Moves, External Ref Badges & Checkpo
     expect(container.textContent).toContain("Edges +2 / -1");
     expect(container.textContent).toContain("title");
     expect(container.textContent).toContain("content");
+    expect(container.textContent).toContain("Original Gateway");
+    expect(container.textContent).toContain("Saved checkpoint");
+    expect(container.textContent).toContain("Current flow");
+    const contentComparison = container.querySelector<HTMLDetailsElement>("details.checkpoint-field");
+    expect(contentComparison?.open).toBe(false);
+    expect(contentComparison?.textContent).toContain("Saved design");
+    expect(contentComparison?.textContent).toContain("Updated design");
 
     // Jump to added node n2
     const jumpBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
@@ -575,6 +582,19 @@ describe("v0.5 Spotlight Lineage, Alignment Moves, External Ref Badges & Checkpo
       (b) => b.textContent?.trim() === "Restore",
     );
     restoreBtn?.click();
+    await flushUi();
+
+    expect(container.textContent).toContain("automatic backup");
+    expect(container.textContent).toContain("Restore “Initial Baseline”?");
+    expect(invokeMock.mock.calls.some(call => call[0] === "restore_checkpoint")).toBe(false);
+    Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(button => button.textContent === "Cancel")?.click();
+    await flushUi();
+    expect(canUndoSignal.value).toBe(true);
+    expect(invokeMock.mock.calls.some(call => call[0] === "restore_checkpoint")).toBe(false);
+    expect(document.activeElement?.getAttribute("data-checkpoint-restore")).toBe("cp_1");
+    container.querySelector<HTMLButtonElement>('[data-checkpoint-restore="cp_1"]')?.click();
+    await flushUi();
+    Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(button => button.textContent === "Restore this checkpoint")?.click();
     await flushUi();
 
     expect(nodesMap.size).toBe(1);

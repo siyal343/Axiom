@@ -134,6 +134,19 @@ export function resolveNodeTone(node: NodeDto): NodeToneInfo {
   return resolved;
 }
 
+export function getNodePurposeLabel(node: NodeDto): string {
+  const labels = { core: "Note", branch: "Branch", loophole: "Risk", probe: "Probe", synthesis: "Synthesis" };
+  return labels[node.type];
+}
+
+export function getNodeOriginDetails(node: NodeDto): string {
+  if (node.metadata.created_by === "user") {
+    return "Card created by you. Action tags describe requests, not who created the card.";
+  }
+  const lens = node.metadata.lens === "manual" ? "Unknown lens" : NODE_TONES[node.metadata.lens].label;
+  return `Card created by AI · ${lens}${node.metadata.model ? ` · ${node.metadata.model}` : ""}`;
+}
+
 export function isPlaceholderTitle(title: string): boolean {
   const normalized = title.trim().toLowerCase();
   return normalized.length === 0 || PLACEHOLDER_TITLES.has(normalized);

@@ -393,12 +393,17 @@ describe("v0.6 SM-2 Study Studio, Spatial Canvas Groups & Theme Sync", () => {
 
     const goodBtn = container.querySelector<HTMLButtonElement>(".study-grade-btn--good");
     expect(goodBtn).not.toBeNull();
-    goodBtn?.click();
+    expect(dialog?.contains(document.activeElement)).toBe(true);
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "3", repeat: true, bubbles: true }));
+    expect(studyCards.value[0]?.repetitions).toBe(0);
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "3", bubbles: true }));
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "3", bubbles: true }));
     await flushUi();
 
     expect(studyCards.value[0]?.repetitions).toBe(1);
     expect(studyCards.value[0]?.interval_days).toBe(1);
     expect(dueStudyCount.value).toBe(0);
+    expect(dialog?.contains(document.activeElement)).toBe(true);
 
     const flowTab = Array.from(container.querySelectorAll<HTMLButtonElement>(".study-dialog__tab")).find(
       (btn) => btn.textContent?.includes("Current Flow"),
@@ -597,8 +602,8 @@ describe("v0.6 SM-2 Study Studio, Spatial Canvas Groups & Theme Sync", () => {
     getTabs()[1]?.click();
     await flushUi();
     expect(getTabs()[1]?.getAttribute("aria-selected")).toBe("true");
-    expect(container.textContent).toContain("Reasoning Tier (AI Lenses)");
-    expect(container.textContent).toContain("Utility Tier (Background Summaries)");
+    expect(container.textContent).toContain("AI answers");
+    expect(container.textContent).toContain("Background summaries");
 
     getTabs()[2]?.click();
     await flushUi();
@@ -905,7 +910,17 @@ describe("v0.6 SM-2 Study Studio, Spatial Canvas Groups & Theme Sync", () => {
     expect(container.querySelector("#study-attempt-textarea")).toBeNull();
   });
 
-  it("study flow template seeds actionable @feynman & @study nodes that extract 2 starter flashcards", async () => {
+  it("does not turn action instructions into answers, but accepts their later completed explanation", async () => {
+    const pending = makeNode("pending", { lens: "feynman", title: "Learning task", content: "@feynman Explain how quorum overlap works." });
+    loadSnapshot({path: "memory://pending-study", nodes: [pending], edges: [], camera: {x:0,y:0,zoom:1,last_focus_id:pending.id}, token_budget:6000});
+    expect((await syncStudyDeckAction()).cards).toHaveLength(0);
+    nodesMap.set(pending.id, {...pending, content: `${pending.content}\n\n---\n\nQuorums overlap whenever their combined sizes exceed the population.`, content_hash: "answered"});
+    const answered = await syncStudyDeckAction();
+    expect(answered.cards).toHaveLength(1);
+    expect(answered.cards[0]?.answer).toBe("Quorums overlap whenever their combined sizes exceed the population.");
+  });
+
+  it("study template keeps instruction-only tasks out of review and retains its answered example", async () => {
     workspaceCatalog.value = null;
     const ws = await createWorkspaceAction("Engineering Study");
     expect(ws).not.toBeNull();
@@ -917,16 +932,16 @@ describe("v0.6 SM-2 Study Studio, Spatial Canvas Groups & Theme Sync", () => {
     expect(edgesMap.size).toBe(2);
 
     const synced = await syncStudyDeckAction();
-    expect(synced.added_count).toBe(2);
-    expect(synced.cards).toHaveLength(2);
-    expect(synced.cards.map((c) => c.card_kind).sort()).toEqual(["feynman", "qa"]);
+    expect(synced.added_count).toBe(1);
+    expect(synced.cards).toHaveLength(1);
+    expect(synced.cards.map((c) => c.card_kind)).toEqual(["qa"]);
 
-    const feynmanCard = synced.cards.find((c) => c.card_kind === "feynman");
+    const feynmanCard = synced.cards.find((c) => c.card_kind === "qa");
     expect(feynmanCard).toBeDefined();
     if (feynmanCard) {
       const hint = extractHintFromAnswer(feynmanCard.answer);
       expect(hint).not.toContain("@feynman");
-      expect(hint.startsWith("First principles")).toBe(true);
+      expect(hint.length).toBeGreaterThan(0);
 
       await updateStudyCardAction(
         feynmanCard.id,

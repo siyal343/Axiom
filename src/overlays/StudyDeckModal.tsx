@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { clampZoom } from "../canvas/camera";
 import { getEffectiveNodeHeight } from "../canvas/spatialIndex";
 import { renderMarkdownToSanitizedHtml } from "../cards/markdownCache";
@@ -111,6 +111,7 @@ export function StudyDeckModal() {
   const [cardIndex, setCardIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const gradingRef = useRef(false);
   const [promptDraft, setPromptDraft] = useState("");
   const [answerDraft, setAnswerDraft] = useState("");
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
@@ -168,6 +169,17 @@ export function StudyDeckModal() {
   const answerBodyRef = useRef<HTMLDivElement | null>(null);
   useSimHydration(answerBodyRef, answerHtml, isOpen && revealed);
 
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!isOpen || createFormOpen || !dialog) return;
+    // The reveal/grade buttons are replaced between phases. Always leave focus
+    // in this dialog so its scoped shortcuts keep receiving key events.
+    const target = dialog.querySelector<HTMLButtonElement>(revealed
+      ? '.study-grade-btn:not(:disabled)'
+      : '[data-study-action="reveal"]');
+    (target ?? dialog).focus();
+  }, [isOpen, createFormOpen, revealed, activeCard?.id, submitting]);
+
   useEffect(() => {
     setHintOpen(false);
     setAttemptOpen(false);
@@ -214,6 +226,11 @@ export function StudyDeckModal() {
           dialog.setAttribute("open", "");
         }
       }
+      queueMicrotask(() => {
+        if (dialog.open && !studyCreateFormOpen.value) {
+          (dialog.querySelector<HTMLButtonElement>('[data-study-action="reveal"]') ?? dialog).focus();
+        }
+      });
     } else {
       if (typeof dialog.close === "function" && dialog.open) {
         try {
@@ -301,9 +318,10 @@ export function StudyDeckModal() {
   };
 
   const handleGrade = async (rating: StudyRating): Promise<void> => {
-    if (!activeCard || submitting) {
+    if (!activeCard || gradingRef.current) {
       return;
     }
+    gradingRef.current = true;
     setSubmitting(true);
     try {
       await reviewStudyCardAction(activeCard.id, rating);
@@ -324,6 +342,7 @@ export function StudyDeckModal() {
     } catch (err) {
       pushToast(parseIpcError(err).message, "error");
     } finally {
+      gradingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -418,6 +437,7 @@ export function StudyDeckModal() {
     if (isEditableElement(e.target) || createFormOpen || !activeCard) {
       return;
     }
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (
       isRangeSlider(e.target) &&
       (e.key === "ArrowLeft" ||
@@ -490,6 +510,7 @@ export function StudyDeckModal() {
   return (
     <dialog
       ref={dialogRef}
+      tabIndex={-1}
       closedby="any"
       aria-labelledby="study-dialog-title"
       class="study-dialog"

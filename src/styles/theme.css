@@ -509,6 +509,31 @@ body,
   animation: streaming-dot-pulse 1500ms ease-in-out infinite;
 }
 
+.badge--incomplete {
+  color: var(--health-warn);
+  border-color: var(--health-warn);
+}
+
+.node-card__footer--incomplete {
+  flex-direction: column;
+  align-items: flex-start;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.node-card__partial-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.node-card__partial-action {
+  padding: 4px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--bg-code);
+  color: var(--text-primary);
+  font: 11px var(--font-ui);
+  cursor: pointer;
+}
+.node-card__partial-action:disabled { opacity: 0.55; cursor: default; }
+.node-card__partial-action:hover:not(:disabled) { border-color: var(--ring-focus); }
+
 .node-card__streaming-hint {
   font-size: 11px;
   color: var(--text-muted);
@@ -1472,6 +1497,7 @@ body,
 
 .toast {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
@@ -1501,8 +1527,13 @@ body,
 }
 
 .toast__message {
-  flex: 1 1 auto;
+  flex: 1 1 180px;
+  min-width: 0;
 }
+
+.toast__details { order: 4; flex-basis: 100%; min-width: 0; }
+.toast__details summary, .settings-test-details summary { cursor: pointer; }
+.toast__details pre, .settings-test-details pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow-y: auto; font: 11px/1.45 var(--font-mono); }
 
 .toast__action,
 .toast__close {
@@ -1655,6 +1686,19 @@ body,
   font-weight: 600;
   color: var(--text-primary);
 }
+
+.settings-provider-intro { margin: 0 0 16px; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+.settings-advanced { margin-top: 14px; }
+.settings-advanced > summary { cursor: pointer; color: var(--text-secondary); font-size: 12px; }
+.settings-advanced[open] > summary { margin-bottom: 12px; }
+.settings-summary-setup { padding: 14px 18px; border: 1px solid var(--border-subtle); border-radius: var(--radius-card); }
+.settings-summary-setup > summary { cursor: pointer; font-size: 14px; font-weight: 600; }
+.settings-summary-setup > summary span { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--text-secondary); }
+.settings-summary-setup[open] > summary { margin-bottom: 12px; }
+.settings-summary-setup > .settings-checkbox { margin-bottom: 12px; }
+.settings-summary-setup .settings-section { margin-top: 14px; }
+.settings-reuse-note { margin: 12px 0; padding: 10px; background: var(--bg-code); border-radius: 5px; color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
+.settings-test-details { flex-basis: 100%; min-width: 0; }
 
 .settings-modal__tabs {
   display: flex;
@@ -4211,17 +4255,19 @@ body,
 }
 
 .study-dialog__header {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
-  padding: 12px 16px;
+  padding: 12px 56px 12px 16px;
   border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-card);
 }
 
 .study-dialog__title-row {
+  min-width: 0;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -4292,6 +4338,9 @@ body,
 }
 
 .study-dialog__close {
+  position: absolute;
+  top: 12px;
+  right: 16px;
   appearance: none;
   width: 28px;
   height: 28px;
@@ -5130,3 +5179,11 @@ body,
   font-family: var(--font-mono);
   font-size: 11px;
 }
+
+.checkpoint-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 6px; }
+.checkpoint-values > div { min-width: 0; }
+.checkpoint-values pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 280px; overflow-y: auto; padding: 8px; background: var(--bg-code); border: 1px solid var(--border-subtle); border-radius: 5px; font: 12px var(--font-mono); }
+.checkpoint-field { width: 100%; margin-top: 8px; }
+.checkpoint-field summary { cursor: pointer; }
+.checkpoint-confirm__actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 600px) { .checkpoint-values { grid-template-columns: 1fr; } }

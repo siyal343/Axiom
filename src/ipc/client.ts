@@ -20,6 +20,7 @@ import type {
   IpcError,
   LensKind,
   LensStreamEvent,
+  ModelTierConfig,
   NodeDto,
   NodePositionUpdate,
   NodeType,
@@ -186,14 +187,17 @@ export async function getSettings(): Promise<AppSettingsDto> {
   return invoke<AppSettingsDto>("get_settings", {});
 }
 
-export async function saveSettings(input: SaveSettingsInput): Promise<AppSettingsDto> {
-  return invoke<AppSettingsDto>("save_settings", { input });
+export async function saveSettings(input: SaveSettingsInput, reuseReasoningKey = false): Promise<AppSettingsDto> {
+  return invoke<AppSettingsDto>("save_settings", { input, reuseReasoningKey });
 }
 
 export async function testProviderConnection(
   tier: "reasoning" | "utility",
+  config?: ModelTierConfig,
+  apiKey?: string | null,
+  useReasoningKey = false,
 ): Promise<TestConnectionResult> {
-  return invoke<TestConnectionResult>("test_provider_connection", { tier });
+  return invoke<TestConnectionResult>("test_provider_connection", { tier, config, apiKey, useReasoningKey });
 }
 
 export async function seedStress500(): Promise<WorkspaceSnapshot> {

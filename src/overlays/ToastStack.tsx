@@ -14,6 +14,7 @@ export interface ToastItem {
   message: string;
   variant: ToastVariant;
   action?: ToastAction;
+  details?: string;
 }
 
 export const toastsSignal = signal<ToastItem[]>([]);
@@ -32,17 +33,20 @@ export function pushToast(
   message: string,
   variant: ToastVariant = "info",
   action?: ToastAction,
+  details?: string,
 ): string {
   const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  const next: ToastItem = { id, message, variant, action };
+  const next: ToastItem = { id, message, variant, action, details };
   toastsSignal.value = [...toastsSignal.value.slice(-3), next];
 
-  const timeoutMs = variant === "error" || action !== undefined ? 5000 : 3200;
-  const timer = setTimeout(() => {
-    toastTimers.delete(id);
-    dismissToast(id);
-  }, timeoutMs);
-  toastTimers.set(id, timer);
+  if (!details) {
+    const timeoutMs = variant === "error" || action !== undefined ? 5000 : 3200;
+    const timer = setTimeout(() => {
+      toastTimers.delete(id);
+      dismissToast(id);
+    }, timeoutMs);
+    toastTimers.set(id, timer);
+  }
   return id;
 }
 
@@ -66,6 +70,7 @@ export function ToastStack() {
       {items.map((toast) => (
         <div key={toast.id} class={`toast toast--${toast.variant}`}>
           <span class="toast__message">{toast.message}</span>
+          {toast.details && <details class="toast__details"><summary>Technical details</summary><pre>{toast.details}</pre></details>}
           {toast.action && (
             <button
               type="button"

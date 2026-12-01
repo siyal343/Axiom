@@ -484,6 +484,9 @@ fn checkpoint_create_diff_restore_with_auto_backup_and_delete() {
     assert_eq!(diff.removed_nodes[0].node_id, "n2");
     assert_eq!(diff.modified_nodes.len(), 1);
     assert_eq!(diff.modified_nodes[0].node_id, "n1");
+    assert_ne!(diff.modified_nodes[0].values["title"].saved, diff.modified_nodes[0].values["title"].current);
+    assert_eq!(diff.modified_nodes[0].values["pin_global"].saved, serde_json::json!(false));
+    assert_eq!(diff.modified_nodes[0].values["pin_global"].current, serde_json::json!(true));
     assert_eq!(
         diff.modified_nodes[0].changes,
         vec!["title", "content", "pin_global"]

@@ -34,6 +34,7 @@ import { edgeFlowEnabled, flowSystemPrompt, setTheme, theme, tokenBudget } from 
 import { modalState } from "../store/selection";
 import { pushToast } from "./ToastStack";
 import { useDialogFocusTrap } from "./useDialogFocusTrap";
+import { describeProviderError } from "./providerError";
 
 const SETTINGS_TABS: ReadonlyArray<{ id: SettingsTab; label: string }> = [
   { id: "general", label: "General" },
@@ -88,6 +89,7 @@ function clampIntDraft(raw: string, min: number, fallback: number): number {
 
 function TierEditor({
   title,
+  tier,
   config,
   maxTokensDraft,
   keyInput,
@@ -102,13 +104,17 @@ function TierEditor({
   const isClearing = keyInput === "";
   const showSavedBadge = config.has_api_key && !isClearing;
   const [tempText, setTempText] = useState<string>(() => String(config.temperature));
+  const isGemini = config.provider === "openai_compat" && config.base_url.includes("generativelanguage.googleapis.com");
+  const feedback = testResult && !testResult.ok
+    ? describeProviderError({ code: "PROVIDER_NETWORK", message: testResult.message }, `${title} (${config.model || "model not set"})`)
+    : null;
 
   useEffect(() => {
     setTempText(String(config.temperature));
   }, [config.temperature]);
 
   return (
-    <section class="settings-section">
+    <section class="settings-section" aria-label={title}>
       <div class="settings-section__header">
         <h3 class="settings-section__title">{title}</h3>
         <button
@@ -126,15 +132,18 @@ function TierEditor({
           <span class="settings-field__label">Provider</span>
           <select
             class="settings-input"
-            value={config.provider}
-            onChange={(e) =>
-              onChangeConfig({
-                ...config,
-                provider: e.currentTarget.value as ProviderKind,
-              })
-            }
+            value={isGemini ? "gemini" : config.provider}
+            onChange={(e) => {
+              const choice = e.currentTarget.value;
+              const provider: ProviderKind = choice === "gemini" ? "openai_compat" : choice as ProviderKind;
+              const addresses = { gemini: "https://generativelanguage.googleapis.com/v1beta/openai/", openai_compat: "https://api.openai.com/v1", anthropic: "https://api.anthropic.com/v1", ollama: "http://localhost:11434" };
+              const base_url = addresses[choice as keyof typeof addresses];
+              if (config.has_api_key && keyInput === null && (provider !== config.provider || base_url !== config.base_url)) onChangeKey("");
+              onChangeConfig({ ...config, provider, base_url, model: provider === config.provider && base_url === config.base_url ? config.model : "" });
+            }}
           >
             <option value="openai_compat">OpenAI-Compatible</option>
+            <option value="gemini">Google Gemini</option>
             <option value="anthropic">Anthropic</option>
             <option value="ollama">Ollama (Local)</option>
           </select>
@@ -146,17 +155,8 @@ function TierEditor({
             type="text"
             class="settings-input"
             value={config.model}
+            placeholder="Model ID from your provider"
             onInput={(e) => onChangeConfig({ ...config, model: e.currentTarget.value })}
-          />
-        </label>
-
-        <label class="settings-field settings-field--wide">
-          <span class="settings-field__label">Base URL</span>
-          <input
-            type="text"
-            class="settings-input"
-            value={config.base_url}
-            onInput={(e) => onChangeConfig({ ...config, base_url: e.currentTarget.value })}
           />
         </label>
 
@@ -172,11 +172,11 @@ function TierEditor({
               class="settings-input"
               value={keyInput ?? ""}
               placeholder={
-                showSavedBadge ? "Key saved — enter new key to replace" : "sk-... (optional for Ollama)"
+                showSavedBadge ? "Key saved — enter new key to replace" : "API key (optional for local Ollama)"
               }
               onInput={(e) => {
                 const v = e.currentTarget.value;
-                onChangeKey(v.length === 0 ? null : v);
+                onChangeKey(v.length === 0 ? (config.has_api_key ? "" : null) : v);
               }}
             />
             {(config.has_api_key || keyInput !== null) && (
@@ -191,6 +191,17 @@ function TierEditor({
           </div>
         </label>
 
+      </div>
+      <details class="settings-advanced">
+        <summary>Advanced settings</summary>
+        <div class="settings-grid">
+          <label class="settings-field settings-field--wide">
+            <span class="settings-field__label">Base URL</span>
+            <input type="text" class="settings-input" value={config.base_url} onInput={(e) => {
+              if (config.has_api_key && keyInput === null && e.currentTarget.value !== config.base_url) onChangeKey("");
+              onChangeConfig({ ...config, base_url: e.currentTarget.value });
+            }} />
+          </label>
         <label class="settings-field">
           <span class="settings-field__label">Temperature</span>
           <input
@@ -239,13 +250,15 @@ function TierEditor({
             onInput={(e) => onChangeMaxTokensDraft(e.currentTarget.value)}
             onBlur={onCommitMaxTokens}
           />
-          {title.toLowerCase().includes("reasoning") && (
+          {tier === "reasoning" && (
             <span class="settings-hint">
               Thinking models share this ceiling across reasoning and answer text (use 8192+ if reasoning stalls).
             </span>
           )}
         </label>
       </div>
+      </details>
+      <p class="settings-hint">Test sends a short request without saving settings. Thinking models may use reasoning tokens before replying.</p>
 
       {testResult && (
         <div
@@ -255,7 +268,8 @@ function TierEditor({
         >
           <span>{testResult.ok ? "OK" : "Failed"}</span>
           <span>({testResult.latency_ms} ms)</span>
-          <span>— {testResult.message}</span>
+          <span>— {feedback?.message ?? testResult.message}</span>
+          {feedback && <details class="settings-test-details"><summary>Technical details</summary><pre>{feedback.details}</pre></details>}
         </div>
       )}
     </section>
@@ -315,6 +329,7 @@ export function SettingsModal() {
     String(DEFAULT_SETTINGS.utility.max_tokens),
   );
   const [autoSummarize, setAutoSummarize] = useState<boolean>(true);
+  const [reuseReasoning, setReuseReasoning] = useState(false);
   const [flowAnimEnabled, setFlowAnimEnabled] = useState<boolean>(edgeFlowEnabled.value);
   const [selectedTheme, setSelectedTheme] = useState<"dark" | "light">("dark");
   const [systemPromptDraft, setSystemPromptDraft] = useState<string>("");
@@ -336,6 +351,7 @@ export function SettingsModal() {
     }
     setActiveTab(settingsActiveTab.value);
     setReasoningKey(null);
+    setReuseReasoning(false);
     setUtilityKey(null);
     setTestResults({ reasoning: null, utility: null });
     setSystemPromptDraft(flowSystemPrompt.value);
@@ -404,8 +420,8 @@ export function SettingsModal() {
   ): SaveSettingsInput => ({
     reasoning: { ...reasoning, max_tokens: committedReasoningMax },
     reasoning_api_key: reasoningKey,
-    utility: { ...utility, max_tokens: committedUtilityMax },
-    utility_api_key: utilityKey,
+    utility: reuseReasoning ? { ...reasoning, max_tokens: committedReasoningMax } : { ...utility, max_tokens: committedUtilityMax },
+    utility_api_key: reuseReasoning ? reasoningKey : utilityKey,
     default_token_budget: committedBudget,
     auto_summarize: autoSummarize,
     theme: selectedTheme,
@@ -546,6 +562,7 @@ export function SettingsModal() {
     try {
       const saved = await saveSettings(
         buildInput(committedBudget, committedReasoningMax, committedUtilityMax),
+        reuseReasoning,
       );
       if (systemPromptDraft !== flowSystemPrompt.value) {
         await saveFlowSystemPrompt(systemPromptDraft);
@@ -554,6 +571,7 @@ export function SettingsModal() {
       const savedLenses = saved.custom_lenses ?? customLenses;
       setReasoning(saved.reasoning);
       setUtility(saved.utility);
+      setReuseReasoning(false);
       setReasoningMaxTokensDraft(String(saved.reasoning.max_tokens));
       setUtilityMaxTokensDraft(String(saved.utility.max_tokens));
       setDefaultBudget(saved.default_token_budget);
@@ -591,14 +609,12 @@ export function SettingsModal() {
       return;
     }
 
-    const savedOk = await handleSave(false);
-    if (!savedOk) {
-      return;
-    }
-
     setTestingTier(tier);
     try {
-      const res = await testProviderConnection(tier);
+      const usePrimary = tier === "reasoning" || reuseReasoning;
+      const config = usePrimary ? reasoning : utility;
+      const maxTokens = clampIntDraft(usePrimary ? reasoningMaxTokensDraft : utilityMaxTokensDraft, 64, config.max_tokens);
+      const res = await testProviderConnection(tier, { ...config, max_tokens: maxTokens }, usePrimary ? reasoningKey : utilityKey, tier === "utility" && reuseReasoning);
       setTestResults((prev) => ({ ...prev, [tier]: res }));
     } catch (err) {
       setTestResults((prev) => ({
@@ -725,8 +741,9 @@ export function SettingsModal() {
 
           {activeTab === "providers" && (
             <div role="tabpanel" aria-label="Providers & Models" class="settings-tab-panel">
+              <p class="settings-provider-intro">Connect a model for AI answers. Background summaries have a separate connection below and are only changed when you choose to edit or copy their settings.</p>
               <TierEditor
-                title="Reasoning Tier (AI Lenses)"
+                title="AI answers"
                 tier="reasoning"
                 config={reasoning}
                 maxTokensDraft={reasoningMaxTokensDraft}
@@ -742,8 +759,13 @@ export function SettingsModal() {
                 onTest={() => void handleTest("reasoning")}
               />
 
-              <TierEditor
-                title="Utility Tier (Background Summaries)"
+              <details class="settings-summary-setup">
+                <summary>Background summaries <span>{autoSummarize ? "On" : "Off"}</span></summary>
+                <p class="settings-hint">Short summaries help Axiom assemble context. When enabled, edits may send background requests to this model.</p>
+                <label class="settings-checkbox"><input type="checkbox" checked={autoSummarize} onChange={event => setAutoSummarize(event.currentTarget.checked)} /><span>Enable background summaries</span></label>
+                <label class="settings-checkbox"><input type="checkbox" checked={reuseReasoning} onChange={event => setReuseReasoning(event.currentTarget.checked)} /><span>Copy AI answers configuration and API key to summaries on save</span></label>
+                {reuseReasoning ? <p class="settings-reuse-note" role="note">On Save, summaries will use {reasoning.model || "the AI answers model"} with the same provider, advanced settings, and API key. This does not enable background summaries. Nothing is copied until you save.</p> : <TierEditor
+                title="Background summaries"
                 tier="utility"
                 config={utility}
                 maxTokensDraft={utilityMaxTokensDraft}
@@ -757,7 +779,10 @@ export function SettingsModal() {
                 }}
                 onChangeKey={setUtilityKey}
                 onTest={() => void handleTest("utility")}
-              />
+              />}
+              {reuseReasoning && <button type="button" class="settings-btn settings-btn--secondary" disabled={testingTier !== null} onClick={() => void handleTest("utility")}>Test summary connection</button>}
+              {reuseReasoning && testResults.utility && <p class="settings-hint" role="status">{testResults.utility.ok ? "Summary connection OK" : describeProviderError({ code: "PROVIDER_NETWORK", message: testResults.utility.message }, "Background summaries").message}</p>}
+              </details>
             </div>
           )}
 

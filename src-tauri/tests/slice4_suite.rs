@@ -498,11 +498,52 @@ async fn ollama_ndjson_feynman_places_probe_above_and_derives_from_focus() {
 
 #[tokio::test]
 async fn mid_stream_cancellation_persists_partial_text_and_emits_cancelled() {
+    check_mid_stream_cancellation(false).await;
+}
+
+#[tokio::test]
+async fn connection_probe_allows_thinking_budget_and_rejects_empty_answers() {
+    let server = spawn_mock_server(|request| MockResponseAction::Immediate {
+        status_line: "200 OK",
+        content_type: "text/event-stream",
+        body: if request.body.contains("empty-probe") {
+            "data: [DONE]\n\n".to_owned()
+        } else {
+            format!("data: {}\n\ndata: [DONE]\n\n", serde_json::json!({ "choices": [{ "delta": { "content": "OK" } }] }))
+        },
+    });
+    let mut config = ModelTierConfig {
+        provider: ProviderKind::OpenaiCompat,
+        base_url: server.base_url.clone(),
+        model: "thinking-probe".to_owned(),
+        has_api_key: false,
+        temperature: 0.4,
+        max_tokens: 64,
+    };
+    let client = reqwest::Client::new();
+    let result = axiom_canvas_lib::ai::provider::test_connection(&client, &config, None).await;
+    assert!(result.ok, "{}", result.message);
+    let requests = server.captured.lock().expect("requests");
+    let body: serde_json::Value = serde_json::from_str(&requests[0].body).expect("JSON request");
+    assert_eq!(body["max_tokens"], 8192);
+    drop(requests);
+    config.model = "empty-probe".to_owned();
+    let empty = axiom_canvas_lib::ai::provider::test_connection(&client, &config, None).await;
+    assert!(!empty.ok);
+    assert!(empty.message.contains("no text"));
+}
+
+#[tokio::test]
+async fn in_place_cancellation_preserves_original_text_and_reopens_as_draft() {
+    check_mid_stream_cancellation(true).await;
+}
+
+async fn check_mid_stream_cancellation(in_place: bool) {
     let c1 = format!(
         "data: {}\n\n",
         serde_json::json!({
             "choices": [{
-                "delta": { "content": "@@NODE type=branch edge=branches title=\"Partial\"\nPartial body saved" }
+                "delta": { "content": "@@NODE type=branch edge=branches title=\"Complete\"\nA finished alternative.\n@@END\n@@NODE type=branch edge=branches title=\"Partial\"\nTrade-off: si" }
             }]
         })
     );
@@ -539,7 +580,7 @@ async fn mid_stream_cancellation_persists_partial_text_and_emits_cancelled() {
             lens: LensKind::Diverge,
             focus_ids: vec!["node_root".to_owned()],
             custom_prompt: None,
-            in_place: false,
+            in_place,
             custom_lens: None,
             config: ModelTierConfig {
                 provider: ProviderKind::OpenaiCompat,
@@ -562,7 +603,7 @@ async fn mid_stream_cancellation_persists_partial_text_and_emits_cancelled() {
         reqwest::Client::new(),
         cancel,
         move |evt| {
-            if matches!(evt, LensStreamEvent::TokenDelta { .. }) {
+            if matches!(&evt, LensStreamEvent::TokenDelta { chunk, .. } if chunk.contains("Trade-off: si")) {
                 cancel_trigger.cancel();
             }
             if let Ok(mut list) = events_ref.lock() {
@@ -573,18 +614,31 @@ async fn mid_stream_cancellation_persists_partial_text_and_emits_cancelled() {
     .await
     .expect("cancelled run returns Ok");
 
-    assert_eq!(spawned.len(), 1);
+    assert_eq!(spawned.len(), if in_place { 1 } else { 2 });
     let ws_guard = fx.ws.read().expect("ws read");
     let node = ws_guard
         .as_ref()
         .expect("active")
         .engine
         .nodes
-        .get(&spawned[0])
+        .get(spawned.last().expect("partial id"))
         .expect("partial node persisted");
-    assert_eq!(node.status, NodeStatus::Active);
-    assert!(node.content.contains("Partial body saved"));
+    assert_eq!(node.status, NodeStatus::Draft);
+    assert!(node.content.ends_with("Trade-off: si"));
     assert!(!node.content.contains("should never arrive"));
+    if in_place {
+        assert!(node.content.starts_with("Design"));
+    } else {
+        assert_eq!(ws_guard.as_ref().expect("workspace").engine.nodes[&spawned[0]].status, NodeStatus::Active);
+    }
+    let partial_id = node.id.clone();
+    let partial_content = node.content.clone();
+    drop(ws_guard);
+    let mut reopened = open_connection(fx._tmp.path()).expect("reopen database");
+    let snapshot = axiom_canvas_lib::db::hydrate_or_seed_workspace(&mut reopened, "reopened").expect("hydrate persisted state");
+    let partial = snapshot.nodes.iter().find(|node| node.id == partial_id).expect("partial restored");
+    assert_eq!(partial.status, NodeStatus::Draft);
+    assert_eq!(partial.content, partial_content);
 
     let evts = events.lock().expect("events");
     assert!(evts

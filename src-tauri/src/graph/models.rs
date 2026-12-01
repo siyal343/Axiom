@@ -771,6 +771,14 @@ pub struct CheckpointNodeChange {
     #[serde(rename = "type")]
     pub node_type: NodeType,
     pub changes: Vec<String>,
+    #[serde(default)]
+    pub values: std::collections::BTreeMap<String, CheckpointFieldChange>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CheckpointFieldChange {
+    pub saved: serde_json::Value,
+    pub current: serde_json::Value,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
