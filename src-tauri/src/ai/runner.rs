@@ -530,6 +530,7 @@ pub async fn execute_lens_run(
     let finalize_active = |active_node_id: &mut Option<String>,
                            active_title: &mut String,
                            active_content: &mut String,
+                           status: NodeStatus,
                            emit: &mut dyn FnMut(LensStreamEvent)|
      -> Result<(), IpcError> {
         let Some(nid) = active_node_id.take() else {
@@ -571,7 +572,7 @@ pub async fn execute_lens_run(
                     GraphOp::UpdateNodeMeta {
                         id: nid.clone(),
                         node_type: None,
-                        status: Some(NodeStatus::Active),
+                        status: Some(status),
                         severity: None,
                         pin_global: None,
                         exclude_from_ai: None,
@@ -595,7 +596,9 @@ pub async fn execute_lens_run(
         if let Some(node) = finalized_node {
             emit(LensStreamEvent::NodeFinalized { node });
         }
-        let _ = summary_tx.send(nid);
+        if status == NodeStatus::Active {
+            let _ = summary_tx.send(nid);
+        }
         Ok(())
     };
 
@@ -605,6 +608,7 @@ pub async fn execute_lens_run(
                              active_title: &mut String,
                              active_content: &mut String,
                              spawned_ids: &mut Vec<String>,
+                             final_status: NodeStatus,
                              emit: &mut dyn FnMut(LensStreamEvent)|
      -> Result<(), IpcError> {
         for ev in events {
@@ -635,7 +639,7 @@ pub async fn execute_lens_run(
                 }
                 ParsedEvent::FinalizeNode => {
                     if !in_place {
-                        finalize_active(active_node_id, active_title, active_content, emit)?;
+                        finalize_active(active_node_id, active_title, active_content, final_status, emit)?;
                     }
                 }
             }
@@ -659,6 +663,7 @@ pub async fn execute_lens_run(
             &mut active_title,
             &mut active_content,
             &mut spawned_ids,
+            NodeStatus::Active,
             &mut emit_event,
         )
     })
@@ -666,6 +671,11 @@ pub async fn execute_lens_run(
 
     let tail_res = if workspace_generation.load(Ordering::SeqCst) == params.expected_generation {
         let tail_events = parser.finish();
+        let final_status = if cancel.is_cancelled() || stream_res.is_err() {
+            NodeStatus::Draft
+        } else {
+            NodeStatus::Active
+        };
         handle_events(
             tail_events,
             &mut batch_index,
@@ -673,6 +683,7 @@ pub async fn execute_lens_run(
             &mut active_title,
             &mut active_content,
             &mut spawned_ids,
+            final_status,
             &mut emit_event,
         )
     } else {
@@ -698,6 +709,7 @@ pub async fn execute_lens_run(
                 &mut active_node_id,
                 &mut active_title,
                 &mut active_content,
+                NodeStatus::Draft,
                 &mut emit_event,
             );
         }
@@ -715,6 +727,7 @@ pub async fn execute_lens_run(
                 &mut active_node_id,
                 &mut active_title,
                 &mut active_content,
+                NodeStatus::Draft,
                 &mut emit_event,
             );
         }
@@ -732,6 +745,7 @@ pub async fn execute_lens_run(
                 &mut active_node_id,
                 &mut active_title,
                 &mut active_content,
+                NodeStatus::Draft,
                 &mut emit_event,
             );
         }
@@ -748,6 +762,7 @@ pub async fn execute_lens_run(
             &mut active_node_id,
             &mut active_title,
             &mut active_content,
+            NodeStatus::Active,
             &mut emit_event,
         )?;
     }

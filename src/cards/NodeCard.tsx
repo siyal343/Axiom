@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { collectSpotlightIds } from "../input/topologyNav";
 import type { NodeDto, SpawnDirection } from "../ipc/types";
-import { activeRunFocusIds, activeRunStatus } from "../store/aiRunner";
+import { activeRunFocusIds, activeRunStatus, openCustomPromptBar, streamingNodeIds } from "../store/aiRunner";
+import { notifyIpcError } from "../overlays/ToastStack";
 import {
   cardDomRefs,
   dragOffsets,
   edgesMap,
   graphVersion,
+  getEmptyStarterNode,
   mutateGraphUndoable,
   nodesMap,
   queueNodeResize,
@@ -29,12 +31,13 @@ import {
   lockedShakeId,
   modalState,
   selectedIds,
+  selectSingle,
   spotlightRootId,
   staleNodesMap,
   xrayState,
 } from "../store/selection";
 import { getRenderedMarkdown, renderMarkdownToSanitizedHtml } from "./markdownCache";
-import { resolveNodeTone } from "./nodeAccent";
+import { getNodeOriginDetails, getNodePurposeLabel, resolveNodeTone } from "./nodeAccent";
 import { useSimHydration } from "./simMountHost";
 
 interface NodeCardProps {
@@ -71,9 +74,11 @@ export function NodeCard({ node }: NodeCardProps) {
   }
   const isThinkingTarget =
     activeRunStatus.value === "thinking" && activeRunFocusIds.value.includes(node.id);
+  const isStreaming = streamingNodeIds.value.has(node.id);
+  const isIncomplete = node.status === "draft" && !isStreaming;
   const showHoverPill =
     !interacting &&
-    modalState.value === "navigate" &&
+    (modalState.value === "navigate" || (modalState.value === "chord_a" && isFocused)) &&
     selectedIds.value.size < 2 &&
     (isHovered || isFocused);
 
@@ -166,6 +171,7 @@ export function NodeCard({ node }: NodeCardProps) {
   if (node.context_controls.exclude_from_ai) classes.push("node-card--excluded");
   if (node.layout.collapsed) classes.push("node-card--collapsed");
   if (isFocused) classes.push("node-card--focused");
+  if (isFocused && modalState.value === "edit") classes.push("node-card--editing");
   if (isSelected) classes.push("node-card--selected");
   if (isHovered || isFocused || moreOpen || staleOpen || extRefOpen) {
     classes.push("node-card--elevated");
@@ -200,8 +206,10 @@ export function NodeCard({ node }: NodeCardProps) {
 
   const handleOpenLens = (e: MouseEvent): void => {
     e.stopPropagation();
-    focusId.value = node.id;
-    modalState.value = "chord_a";
+    const wasOpen = focusId.value === node.id && modalState.value === "chord_a";
+    if (selectedIds.value.has(node.id)) focusId.value = node.id;
+    else selectSingle(node.id);
+    modalState.value = wasOpen ? "navigate" : "chord_a";
   };
 
   const handleTogglePin = (e: MouseEvent): void => {
@@ -278,6 +286,9 @@ export function NodeCard({ node }: NodeCardProps) {
             type="button"
             class="hover-pill__btn"
             title="Open AI Lens menu (A)"
+            aria-haspopup="menu"
+            aria-expanded={isFocused && modalState.value === "chord_a"}
+            aria-controls={isFocused && modalState.value === "chord_a" ? "ai-lens-menu" : undefined}
             onClick={handleOpenLens}
           >
             Lens
@@ -384,10 +395,12 @@ export function NodeCard({ node }: NodeCardProps) {
       <header class="node-card__header">
         <span class="node-card__title">{node.title || "Untitled"}</span>
         <div class="node-card__badges">
-          <span class={`badge badge--tone badge--tone-${tone.key}`}>
+          <span class={`badge badge--tone badge--tone-${tone.key}`} title="Card purpose">
             <span class="badge--tone__dot" aria-hidden="true" />
-            {tone.label}
+            {getNodePurposeLabel(node)}
           </span>
+          <span class="badge badge--origin" title={getNodeOriginDetails(node)}>{node.metadata.created_by === "ai" ? "AI" : "You"}</span>
+          {isIncomplete && <span class="badge badge--incomplete" title="This response stopped before completion. Partial text has been kept.">Incomplete</span>}
           {node.type === "loophole" && node.metadata.severity && (
             <span class={`badge badge--sev-${node.metadata.severity}`}>
               {node.metadata.severity.toUpperCase()}
@@ -589,6 +602,12 @@ export function NodeCard({ node }: NodeCardProps) {
         </div>
       )}
 
+      {!node.layout.collapsed && isFocused && getEmptyStarterNode()?.id === node.id && (
+        <p class="node-card__starter-hint">
+          Press <kbd class="shortcuts-kbd">Enter</kbd> to write your first idea.
+        </p>
+      )}
+
       {!node.layout.collapsed && (
         <div
           ref={bodyRef}
@@ -605,10 +624,40 @@ export function NodeCard({ node }: NodeCardProps) {
         </footer>
       )}
 
-      {node.status === "draft" && !node.layout.collapsed && (
+      {node.status === "draft" && isStreaming && !node.layout.collapsed && (
         <footer class="node-card__footer">
           <span class="node-card__streaming-dot" aria-hidden="true" />
           <span class="node-card__streaming-hint">Esc to stop</span>
+        </footer>
+      )}
+
+      {isIncomplete && !node.layout.collapsed && (
+        <footer class="node-card__footer node-card__footer--incomplete">
+          <span>Incomplete response. Partial text kept.</span>
+          <div class="node-card__partial-actions" onPointerDown={event => event.stopPropagation()}>
+            <button
+              type="button"
+              class="node-card__partial-action"
+              disabled={activeRunStatus.value !== "idle"}
+              title="Start a fresh request using this card's context. The partial response will be kept."
+              onClick={event => { event.stopPropagation(); selectSingle(node.id); openCustomPromptBar(true); }}
+            >Retry with new prompt…</button>
+            {node.metadata.created_by === "ai" ? (
+              <button
+                type="button"
+                class="node-card__partial-action"
+                disabled={activeRunStatus.value !== "idle"}
+                onClick={event => {
+                  event.stopPropagation();
+                  const { forward, inverse } = buildDeleteWithInverse([node.id], nodesMap, edgesMap);
+                  void mutateGraphUndoable("Discard incomplete response", forward, inverse).catch(notifyIpcError);
+                }}
+              >Discard</button>
+            ) : (
+              <button type="button" class="node-card__partial-action" disabled={activeRunStatus.value !== "idle"}
+                onClick={event => { event.stopPropagation(); enterEditMode(node); }}>Edit</button>
+            )}
+          </div>
         </footer>
       )}
 

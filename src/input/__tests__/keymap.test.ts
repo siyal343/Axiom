@@ -153,7 +153,7 @@ describe("UT-TS-04: modal keymap isolation & A-chord state machine", () => {
     handler.dispose();
   });
 
-  it("dispatches RedTeam on A -> R within 1500ms", () => {
+  it("dispatches RedTeam on A -> R", () => {
     const handler = createKeymapHandler(buildDeps());
 
     handler.handleKeyDown(new KeyboardEvent("keydown", { key: "a", bubbles: true, cancelable: true }));
@@ -166,13 +166,19 @@ describe("UT-TS-04: modal keymap isolation & A-chord state machine", () => {
     handler.dispose();
   });
 
-  it("resets A-chord cleanly to navigate after 1500ms timeout", () => {
+  it("keeps the Lens menu open while browsing and dismisses it with Escape", () => {
     const handler = createKeymapHandler(buildDeps());
 
     handler.handleKeyDown(new KeyboardEvent("keydown", { key: "a", bubbles: true, cancelable: true }));
     expect(modal).toBe("chord_a");
 
-    vi.advanceTimersByTime(1500);
+    vi.advanceTimersByTime(5000);
+    expect(modal).toBe("chord_a");
+    for (const key of ["ArrowDown", "ArrowUp", "Home", "End", "Tab"]) {
+      handler.handleKeyDown(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      expect(modal).toBe("chord_a");
+    }
+    handler.handleKeyDown(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     expect(modal).toBe("navigate");
     expect(triggeredLenses).toEqual([]);
     handler.dispose();

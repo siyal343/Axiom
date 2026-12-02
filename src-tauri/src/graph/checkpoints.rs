@@ -9,7 +9,7 @@ use crate::db::queries::{
 };
 use crate::error::IpcError;
 use crate::graph::models::{
-    now_epoch_ms, CameraState, CanvasGroupDto, CheckpointDiff, CheckpointNodeChange,
+    now_epoch_ms, CameraState, CanvasGroupDto, CheckpointDiff, CheckpointNodeChange, CheckpointFieldChange,
     CheckpointSummary, EdgeDto, EdgeType, NodeDto, StudyCardDto, WorkspaceSnapshot,
 };
 use crate::graph::GraphEngine;
@@ -152,6 +152,7 @@ pub fn diff_checkpoint(
                 title: current.title.clone(),
                 node_type: current.node_type,
                 changes: vec!["added".to_owned()],
+                values: Default::default(),
             }),
             Some(saved) => {
                 let mut changes = Vec::new();
@@ -176,11 +177,26 @@ pub fn diff_checkpoint(
                     changes.push("exclude_from_ai".to_owned());
                 }
                 if !changes.is_empty() {
+                    let field_value = |node: &NodeDto, field: &str| -> serde_json::Value {
+                        match field {
+                            "title" => serde_json::json!(node.title),
+                            "content" => serde_json::json!(node.content),
+                            "status" => serde_json::json!(node.status),
+                            "type" => serde_json::json!(node.node_type),
+                            "pin_global" => serde_json::json!(node.context_controls.pin_global),
+                            "exclude_from_ai" => serde_json::json!(node.context_controls.exclude_from_ai),
+                            _ => serde_json::Value::Null,
+                        }
+                    };
+                    let values = changes.iter().map(|field| (field.clone(), CheckpointFieldChange {
+                        saved: field_value(saved, field), current: field_value(current, field),
+                    })).collect();
                     modified_nodes.push(CheckpointNodeChange {
                         node_id: id.clone(),
                         title: current.title.clone(),
                         node_type: current.node_type,
                         changes,
+                        values,
                     });
                 }
             }
@@ -194,6 +210,7 @@ pub fn diff_checkpoint(
                 title: saved.title.clone(),
                 node_type: saved.node_type,
                 changes: vec!["removed".to_owned()],
+                values: Default::default(),
             });
         }
     }

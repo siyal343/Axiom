@@ -466,6 +466,15 @@ function formatLoopholeAnswer(loopholes: NodeDto[]): string {
   return lines.map((l) => `- ${l}`).join("\n");
 }
 
+function reviewableStudyContent(content: string): string {
+  const lines = content.trim().split("\n");
+  const tag = lines[0]?.trim().match(/^@(study|feynman)\b\s*:?[ \t]*(.*)$/i);
+  if (!tag || (tag[2].length > 0 && !/^(explain|derive|describe|analy[sz]e|compare|generate|build|make|create)\b|:\s*(explain|derive|describe|analy[sz]e|compare|generate|build|make|create)\b/i.test(tag[2]))) return content.trim();
+  lines.shift();
+  while (lines.length > 0 && (lines[0].trim() === "" || lines[0].trim() === "---")) lines.shift();
+  return lines.join("\n").trim();
+}
+
 export function extractStudyCandidatesLocal(
   nodes: ReadonlyMap<string, NodeDto>,
   edges: ReadonlyMap<string, EdgeDto>,
@@ -474,12 +483,12 @@ export function extractStudyCandidatesLocal(
   const sortedNodes = Array.from(nodes.values()).sort((a, b) => a.id.localeCompare(b.id));
 
   for (const node of sortedNodes) {
-    if (node.status === "dismissed") {
+    if (node.status === "dismissed" || node.status === "draft") {
       continue;
     }
 
     const title = node.title.trim();
-    const content = node.content.trim();
+    const content = reviewableStudyContent(node.content);
 
     const isStudyNode =
       hasTag(node.title, "@study") ||

@@ -20,6 +20,32 @@ use axiom_canvas_lib::graph::study::{
 use axiom_canvas_lib::graph::GraphEngine;
 use axiom_canvas_lib::ipc::ActiveWorkspace;
 
+#[test]
+fn incomplete_study_responses_are_not_added_to_the_deck() {
+    let mut engine = GraphEngine::default();
+    let mut node = make_node("partial-study", NodeType::Probe, "Recall @study", "Q: What is the trade-off?\nA: si", 0.0, 0.0);
+    node.metadata.lens = NodeLensOrigin::Study;
+    engine.nodes.insert(node.id.clone(), node.clone());
+    assert!(!extract_study_candidates(&engine).is_empty());
+    node.status = NodeStatus::Draft;
+    engine.nodes.insert(node.id.clone(), node);
+    assert!(extract_study_candidates(&engine).is_empty());
+}
+
+#[test]
+fn study_extraction_ignores_instruction_only_content_but_keeps_a_completed_answer() {
+    let mut engine = GraphEngine::default();
+    let mut node = make_node("learning-task", NodeType::Probe, "Learning task", "@feynman Explain how quorum overlap works.", 0.0, 0.0);
+    node.metadata.lens = NodeLensOrigin::Feynman;
+    engine.nodes.insert(node.id.clone(), node.clone());
+    assert!(extract_study_candidates(&engine).is_empty());
+    node.content.push_str("\n\n---\n\nQuorums overlap whenever their combined sizes exceed the population.");
+    engine.nodes.insert(node.id.clone(), node);
+    let candidates = extract_study_candidates(&engine);
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].answer, "Quorums overlap whenever their combined sizes exceed the population.");
+}
+
 fn make_node(
     id: &str,
     node_type: NodeType,
@@ -829,7 +855,7 @@ fn update_study_card_edits_text_preserves_sm2_and_rejects_blank() {
 }
 
 #[test]
-fn study_flow_template_extracts_two_starter_flashcards_immediately() {
+fn study_flow_template_extracts_only_answered_starter_flashcards() {
     let dir = tempdir().expect("tempdir");
     let db_path = dir.path().join("study_template.sqlite");
     let mut conn = open_connection(&db_path).expect("open db");
@@ -839,13 +865,13 @@ fn study_flow_template_extracts_two_starter_flashcards_immediately() {
     let engine = GraphEngine::from_snapshot_with_groups(&snap.nodes, &snap.edges, &snap.groups);
 
     let synced = sync_study_deck(&mut conn, &engine).expect("sync template deck");
-    assert_eq!(synced.added_count, 2);
-    assert_eq!(synced.cards.len(), 2);
+    assert_eq!(synced.added_count, 1);
+    assert_eq!(synced.cards.len(), 1);
     let feynman_card = synced
         .cards
         .iter()
-        .find(|c| c.card_kind == StudyCardKind::Feynman)
-        .expect("feynman template card");
+        .find(|c| c.card_kind == StudyCardKind::Qa)
+        .expect("answered template card");
     assert!(synced.cards.iter().any(|c| c.card_kind == StudyCardKind::Qa));
 
     let edited_template_card = update_study_card(

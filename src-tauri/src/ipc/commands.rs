@@ -14,7 +14,7 @@ use crate::graph::compiler::compile_context;
 use crate::graph::models::{
     now_epoch_ms, AppSettingsDto, ApplyResult, ArtifactFormat, ArtifactScope, CameraState,
     CheckpointDiff, CheckpointSummary, CompiledArtifact, CompiledXray, EdgeType, ExternalRefInfo,
-    GraphDiagnostics, GraphOp, ImportOutlineResult, LensKind, LensStreamEvent, NodeDto,
+    GraphDiagnostics, GraphOp, ImportOutlineResult, LensKind, LensStreamEvent, ModelTierConfig, NodeDto,
     NodePositionUpdate, NodeType, OpenFlowResult, PullExternalRefResult, RelatedNodeHit,
     SaveSettingsInput, SearchHit, SpawnConnectedResult, SpawnDirection, StaleNodeInfo,
     StudyCardDto, StudyCardKind, StudyRating, StudySyncResult, TestConnectionResult,
@@ -1051,9 +1051,17 @@ pub fn get_settings(state: tauri::State<'_, AppState>) -> Result<AppSettingsDto,
 
 #[tauri::command]
 pub fn save_settings(
-    input: SaveSettingsInput,
+    mut input: SaveSettingsInput,
+    reuse_reasoning_key: Option<bool>,
     state: tauri::State<'_, AppState>,
 ) -> Result<AppSettingsDto, IpcError> {
+    if reuse_reasoning_key.unwrap_or(false) {
+        input.utility = input.reasoning.clone();
+        input.utility_api_key = match input.reasoning_api_key.clone() {
+            Some(key) => Some(key),
+            None => Some(state.settings.tier_config_and_key("reasoning")?.1.unwrap_or_default()),
+        };
+    }
     let saved = state.settings.save(input)?;
 
     // Canonical lock ordering: ALWAYS acquire workspace lock BEFORE db lock.
@@ -1078,9 +1086,26 @@ pub fn save_settings(
 #[tauri::command]
 pub async fn test_provider_connection(
     tier: String,
+    config: Option<ModelTierConfig>,
+    api_key: Option<String>,
+    use_reasoning_key: Option<bool>,
     state: tauri::State<'_, AppState>,
 ) -> Result<TestConnectionResult, IpcError> {
-    let (config, api_key) = state.settings.tier_config_and_key(&tier)?;
+    let key_tier = if tier == "utility" && use_reasoning_key.unwrap_or(false) { "reasoning" } else { &tier };
+    let (saved_config, saved_key) = state.settings.tier_config_and_key(key_tier)?;
+    let config = match config {
+        Some(config) => crate::settings::validate_model_config(config)?,
+        None => saved_config.clone(),
+    };
+    let api_key = match api_key {
+        Some(key) => if key.trim().is_empty() { None } else { Some(key) },
+        None => {
+            if saved_key.is_some() && (config.provider != saved_config.provider || config.base_url.trim_end_matches('/') != saved_config.base_url.trim_end_matches('/')) {
+                return Err(IpcError::validation("Enter an API key for the new provider address before testing. The saved key will not be sent to a different address."));
+            }
+            saved_key
+        }
+    };
     Ok(ai::provider::test_connection(&state.http_client, &config, api_key).await)
 }
 

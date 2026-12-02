@@ -153,7 +153,6 @@ export interface KeymapDeps {
   getViewportSize: () => { width: number; height: number };
   animateTo: (cam: CameraTransform, durationMs?: number) => void;
   findFreeViewportNodePos?: (centerX: number, centerY: number) => { x: number; y: number };
-  chordTimeoutMs?: number;
   doubleTapFMs?: number;
 }
 
@@ -204,23 +203,13 @@ function isInteractiveButtonTarget(target: EventTarget | null): boolean {
 }
 
 export function createKeymapHandler(deps: KeymapDeps): KeymapController {
-  const chordTimeoutMs = deps.chordTimeoutMs ?? 1500;
   const doubleTapFMs = deps.doubleTapFMs ?? 500;
 
-  let chordTimer: ReturnType<typeof setTimeout> | null = null;
   let lastFTimestamp = 0;
   let vHeld = false;
   let localConnectSource: string | null = null;
 
-  const clearChordTimer = (): void => {
-    if (chordTimer !== null) {
-      clearTimeout(chordTimer);
-      chordTimer = null;
-    }
-  };
-
   const resetToNavigate = (): void => {
-    clearChordTimer();
     localConnectSource = null;
     deps.setConnectSourceId?.(null);
     deps.setModalState("navigate");
@@ -413,6 +402,12 @@ export function createKeymapHandler(deps: KeymapDeps): KeymapController {
 
     if (mode === "chord_a") {
       if (isModifierOnlyKey(e.key)) {
+        return;
+      }
+      if (
+        ["ArrowDown", "ArrowUp", "Home", "End", "Tab"].includes(e.key) ||
+        ((e.key === "Enter" || e.key === " ") && isInteractiveButtonTarget(e.target))
+      ) {
         return;
       }
       e.preventDefault();
@@ -1079,14 +1074,7 @@ export function createKeymapHandler(deps: KeymapDeps): KeymapController {
 
     if (lower === "a" && !e.shiftKey) {
       e.preventDefault();
-      clearChordTimer();
       deps.setModalState("chord_a");
-      chordTimer = setTimeout(() => {
-        chordTimer = null;
-        if (deps.getModalState() === "chord_a") {
-          deps.setModalState("navigate");
-        }
-      }, chordTimeoutMs);
     }
   };
 
@@ -1112,7 +1100,6 @@ export function createKeymapHandler(deps: KeymapDeps): KeymapController {
   };
 
   const dispose = (): void => {
-    clearChordTimer();
     vHeld = false;
   };
 

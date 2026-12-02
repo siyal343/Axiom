@@ -276,6 +276,13 @@ impl SettingsStore {
     }
 }
 
+pub fn validate_model_config(mut config: ModelTierConfig) -> Result<ModelTierConfig, IpcError> {
+    validate_tier(&config, "connection test")?;
+    config.base_url = config.base_url.trim().to_owned();
+    config.model = config.model.trim().to_owned();
+    Ok(config)
+}
+
 fn validate_tier(tier: &ModelTierConfig, label: &str) -> Result<StoredTierConfig, IpcError> {
     let base_url = tier.base_url.trim().to_owned();
     if base_url.is_empty() {

@@ -524,6 +524,23 @@ function syncStoreAfterIpc(ops: GraphOp[], result: ApplyResult): void {
   }
 }
 
+export function getEmptyStarterNode(): NodeDto | null {
+  if (nodesMap.size !== 1 || edgesMap.size !== 0 || groupsMap.value.size !== 0) {
+    return null;
+  }
+  const node = nodesMap.values().next().value;
+  return node &&
+    node.type === "core" &&
+    node.status === "active" &&
+    node.metadata.created_by === "user" &&
+    node.metadata.lens === "manual" &&
+    !node.layout.collapsed &&
+    node.content.trim() === "" &&
+    (node.title === "System Architecture" || node.title === "New Topic")
+    ? node
+    : null;
+}
+
 export function loadSnapshot(snapshot: WorkspaceSnapshot): void {
   cancelTidyAnimation();
   nodesMap.clear();
@@ -563,7 +580,26 @@ export function loadSnapshot(snapshot: WorkspaceSnapshot): void {
       : (snapshot.nodes[0]?.id ?? null);
   selectSingle(initialFocus);
 
-  cameraControllerRef.current?.setCamera(snapshot.camera);
+  const controller = cameraControllerRef.current;
+  const starter = getEmptyStarterNode();
+  let camera = snapshot.camera;
+  // Only frame the untouched, single-card starting view. Restore other cameras
+  // exactly as saved, rather than fitting every flow or enlarging its cards.
+  if (
+    controller && starter &&
+    starter.layout.x === 0 && starter.layout.y === 0 &&
+    starter.layout.width === 320 && starter.layout.height === 180 &&
+    starter.created_at === starter.updated_at &&
+    camera.x === 0 && camera.y === 0 && camera.zoom === 1
+  ) {
+    const { width, height } = controller.getViewportSize();
+    camera = {
+      ...camera,
+      x: (width - starter.layout.width) / 2,
+      y: (height - starter.layout.height) / 2,
+    };
+  }
+  controller?.setCamera(camera);
   cameraControllerRef.current?.refreshCull();
   cameraControllerRef.current?.markDirty();
   graphVersion.value += 1;

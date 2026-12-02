@@ -132,6 +132,12 @@ function renderDiffSection(
                 </button>
               )}
             </div>
+            {Object.entries(item.values ?? {}).map(([field, value]) => {
+              const display = (input: unknown): string => typeof input === "string" ? input || "(empty)" : JSON.stringify(input);
+              const comparison = <div class="checkpoint-values"><div><strong>Saved checkpoint</strong><pre>{display(value.saved)}</pre></div><div><strong>Current flow</strong><pre>{display(value.current)}</pre></div></div>;
+              return field === "content" ? <details key={field} class="checkpoint-field"><summary>Compare content</summary>{comparison}</details>
+                : <div key={field} class="checkpoint-field"><strong>{field}</strong>{comparison}</div>;
+            })}
           </li>
         ))}
       </ul>
@@ -151,8 +157,27 @@ export function CheckpointsModal() {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const busyIdRef = useRef(busyId);
+  busyIdRef.current = busyId;
   const [activeDiff, setActiveDiff] = useState<CheckpointDiff | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<{ checkpoint: CheckpointSummary; diff: CheckpointDiff } | null>(null);
+  const restoreTargetRef = useRef(restoreTarget);
+  restoreTargetRef.current = restoreTarget;
+  const cancelRestoreRef = useRef<HTMLButtonElement | null>(null);
+  const restoreTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const cancelRestore = (): void => {
+    const checkpointId = restoreTargetRef.current?.checkpoint.id;
+    setRestoreTarget(null);
+    queueMicrotask(() => {
+      const trigger = Array.from(modalRef.current?.querySelectorAll<HTMLButtonElement>('[data-checkpoint-restore]') ?? [])
+        .find(button => button.dataset.checkpointRestore === checkpointId);
+      (trigger ?? restoreTriggerRef.current)?.focus();
+    });
+  };
+  useEffect(() => {
+    if (restoreTarget) queueMicrotask(() => cancelRestoreRef.current?.focus());
+  }, [restoreTarget]);
 
   const loadCheckpoints = useCallback(async (): Promise<void> => {
     if (!isTauriRuntime()) {
@@ -179,12 +204,15 @@ export function CheckpointsModal() {
       return;
     }
     setActiveDiff(null);
+    setRestoreTarget(null);
     setErrorMsg(null);
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        closeCheckpointsModal();
+        if (restoreTargetRef.current && busyIdRef.current !== null) return;
+        if (restoreTargetRef.current) cancelRestore();
+        else closeCheckpointsModal();
       }
     };
     window.addEventListener("keydown", onKeyDown, true);
@@ -302,6 +330,7 @@ export function CheckpointsModal() {
           <button
             type="button"
             class="settings-btn settings-btn--secondary settings-modal__close"
+            disabled={restoreTarget !== null && busyId !== null}
             onClick={() => closeCheckpointsModal()}
           >
             Close (Esc)
@@ -309,6 +338,20 @@ export function CheckpointsModal() {
         </header>
 
         <div class="settings-modal__body">
+          {restoreTarget ? (
+            <section class="settings-section checkpoint-confirm" role="alertdialog" aria-labelledby="checkpoint-restore-title" aria-describedby="checkpoint-restore-description">
+              <h3 id="checkpoint-restore-title">Restore “{restoreTarget.checkpoint.name}”?</h3>
+              <p>{formatCheckpointDate(restoreTarget.checkpoint.created_at)}</p>
+              <p id="checkpoint-restore-description">This replaces the current flow's cards, connections, groups, Study cards, and flow instructions with the saved checkpoint. An automatic backup of the current flow will be created first.</p>
+              <p>The saved checkpoint contains {restoreTarget.checkpoint.node_count} cards and {restoreTarget.checkpoint.edge_count} connections.</p>
+              <p>Restoring will remove {restoreTarget.diff.added_nodes.length} cards added since this checkpoint, bring back {restoreTarget.diff.removed_nodes.length} removed cards, and revert {restoreTarget.diff.modified_nodes.length} modified cards. Connections will also revert to the saved state. Other flow settings may change even if these counts are zero.</p>
+              {errorMsg && <p role="alert">{errorMsg}</p>}
+              <div class="checkpoint-confirm__actions">
+                <button ref={cancelRestoreRef} type="button" class="settings-btn settings-btn--secondary" disabled={busyId !== null} onClick={cancelRestore}>Cancel</button>
+                <button type="button" class="settings-btn settings-btn--primary" disabled={busyId !== null} onClick={() => void handleRestore(restoreTarget.checkpoint)}>Restore this checkpoint</button>
+              </div>
+            </section>
+          ) : <>
           {!desktopRuntime && (
             <p class="settings-preview-banner" role="note">
               Browser preview mode: graph checkpoints, structural diffs, and snapshot restore run in
@@ -414,7 +457,15 @@ export function CheckpointsModal() {
                             type="button"
                             class="settings-btn settings-btn--primary"
                             disabled={isBusy}
-                            onClick={() => void handleRestore(cp)}
+                            data-checkpoint-restore={cp.id}
+                            onClick={(event) => {
+                              restoreTriggerRef.current = event.currentTarget;
+                              setBusyId(cp.id);
+                              setErrorMsg(null);
+                              void diffCheckpoint(cp.id).then(diff => setRestoreTarget({ checkpoint: cp, diff }))
+                                .catch(err => setErrorMsg(parseIpcError(err).message))
+                                .finally(() => setBusyId(null));
+                            }}
                           >
                             Restore
                           </button>
@@ -476,6 +527,7 @@ export function CheckpointsModal() {
               )}
             </section>
           )}
+          </>}
         </div>
       </div>
     </div>

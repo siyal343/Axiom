@@ -400,6 +400,7 @@ export interface CheckpointNodeChange {
   title: string;
   type: NodeType;
   changes: string[];
+  values?: Record<string, { saved: unknown; current: unknown }>;
 }
 
 export interface CheckpointDiff {
